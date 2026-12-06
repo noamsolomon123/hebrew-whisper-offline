@@ -1,0 +1,8 @@
+{
+  "name": "hebrew-whisper",
+  "productName": "Hebrew Whisper",
+  "version": "2.0.0",
+  "description": "Hebrew Whisper desktop shell: a thin Electron window around the local Python engine",
+  "main": "main.js",
+  "private": true
+}

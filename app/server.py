@@ -1,6 +1,6 @@
 # Hebrew Whisper - local drag-and-drop page.
 #
-# Serves app/ui.html on http://127.0.0.1:<port>/ and transcribes files dropped on it, one at a
+# Serves app/ui/index.html on http://127.0.0.1:<port>/ and transcribes files dropped on it, one at a
 # time, with the same engine as transcribe.py. Nothing leaves this PC: the server only listens
 # on 127.0.0.1. It exits by itself a minute after the last browser tab is closed.
 
@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler
@@ -20,12 +21,27 @@ from http.server import BaseHTTPRequestHandler
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appbase  # noqa: E402
 
+# ---- HW_SHELL / HW_PARENT_PID: the 2.0 desktop shell (shell\HebrewWhisper.exe) -------------------
+# HW_SHELL=1: started hidden by the shell. No browser window, no idle exit; stops when the shell's
+# process (HW_PARENT_PID) is gone or its stdin closes (the shell's "save and stop").
+import ctypes  # noqa: E402
+SHELL = os.environ.get("HW_SHELL") == "1"
+EXIT_UPDATE = 3   # tells the shell an update kit is installing: quit quietly, it restarts us
+SHELL_EXE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shell", "HebrewWhisper.exe")
+if (__name__ == "__main__" and not SHELL and os.environ.get("HW_NO_BROWSER") != "1"
+        and os.path.isfile(SHELL_EXE)):
+    # An old 1.1.0 shortcut / HEBREW-WHISPER.bat (pythonw server.py): the app is the shell now.
+    import subprocess  # noqa: E402
+    subprocess.Popen([SHELL_EXE], cwd=os.path.dirname(os.path.dirname(SHELL_EXE)),
+                     creationflags=0x00000008 | 0x00000200, close_fds=True)   # DETACHED, NEW_GROUP
+    raise SystemExit(0)
+
 try:
     OUT_DIR = appbase.out_dir()
 except OSError as _e:
     appbase.message_box("Hebrew Whisper: no folder to save into.\n%s" % _e)
     raise SystemExit(1)
-if sys.stdout is None:  # pythonw: no console, keep a log next to the outputs instead
+if sys.stdout is None or SHELL:  # pythonw / the shell: no console, keep a log next to the outputs
     sys.stdout = sys.stderr = open(os.path.join(OUT_DIR, "_log.txt"), "a", encoding="utf-8")
 
 import ai  # noqa: E402
@@ -33,6 +49,8 @@ import projects  # noqa: E402
 import window  # noqa: E402
 import transcribe as engine  # noqa: E402
 import updates  # noqa: E402
+import api_registry as R  # noqa: E402
+import editor  # noqa: E402
 from version import VERSION  # noqa: E402
 
 PORT = int(os.environ.get("HW_PORT", "8765"))
@@ -40,9 +58,10 @@ projects.DIR = os.path.join(OUT_DIR, "_projects")
 AUTOSAVE = os.path.join(OUT_DIR, "_autosave.json")   # crash insurance for unsaved work
 WORK_DIR = os.path.join(OUT_DIR, "_incoming")
 AUDIO_DIR = os.path.join(OUT_DIR, "_audio")   # every job's audio, kept for the player
-UI = os.path.join(engine.HERE, "ui.html")
-STATIC = {"/ui.css": ("ui.css", "text/css; charset=utf-8"),
-          "/ui.js": ("ui.js", "application/javascript; charset=utf-8")}
+UI_DIR = os.path.join(engine.HERE, "ui")   # the page: index.html + app.css + ES modules, no build step
+UI_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml",
+            ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 IDLE_EXIT_SEC = 90          # app window: its poll keeps running even when minimized
 IDLE_EXIT_BROWSER_SEC = 900  # plain browser tab: background tabs poll rarely
 win = {"closed": False, "app": False}
@@ -70,9 +89,17 @@ def touch():
     autosave_due[0] = True
 
 
+autosave_lock = threading.Lock()
+
+
 def autosave_now():
     # Unsaved work is mirrored to disk, so a crash, sleep or closed window loses nothing.
     autosave_due[0] = False
+    with autosave_lock:   # snapshot + write as one step: an older snapshot never lands over a newer one
+        _autosave_write()
+
+
+def _autosave_write():
     try:
         if project["dirty"] and jobs:
             with lock:
@@ -127,6 +154,7 @@ def load_model():
         log("model load FAILED\n" + traceback.format_exc())
 
 
+gpu_lock = threading.RLock()
 gpu = {"holder": "whisper"}   # which model holds the GPU now: "whisper" or "ai"
 
 
@@ -147,7 +175,8 @@ def run_ai(job, edited):
         job["ai_msg"] = msg
 
     try:
-        segs = [tuple(x) for x in job["segments"]]
+        segs, spk = editor.keep_segments(job["segments"], job.get("spk"), job.get("cuts"))
+        segs = engine.labeled(segs, spk, job.get("speakers"))   # "דובר 2: ..." helps the AI tell who does what
         res = ai.organize(segs, job["name"], edited or None, say, log)
         job.update(ai=res, ai_state="done", ai_msg="", done_tasks=[])
         touch()
@@ -175,37 +204,53 @@ def worker():
         if not job or job["state"] == "cancelled":
             continue
         if kind == "ai":
-            run_ai(job, item[2])
+            with gpu_lock:
+                run_ai(job, item[2])
             continue
-        if gpu["holder"] == "ai":
-            ai.unload()
-            gpu["holder"] = "whisper"
-        if status["model"] != "ready":
-            job.update(state="error", error="המודל לא נטען: %s" % status["error"])
-            continue
-        job.update(state="running", started=time.time())
+        with gpu_lock:   # one model on the GPU at a time (the chat takes this lock too)
+            transcribe_job(job)
 
-        def progress(pct, segs, job=job):
-            job["progress"] = pct
-            job["segments"] = [[a, z, t] for a, z, t in segs]
 
-        try:
-            segs, dur = engine.transcribe(job["path"], progress)
-            job["segments"] = [[a, z, t] for a, z, t in segs]
-            base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
-            engine.write_outputs(base + ".x", segs)
-            job.update(state="done", progress=100.0, duration=dur, out=base,
-                       seconds=time.time() - job["started"], device=engine.state["device"])
-            touch()
-            log("done %s (%.0fs)" % (job["name"], job["seconds"]))
-        except Exception as e:
-            msg = str(e).splitlines()[0][:300] if str(e) else repr(e)
-            if "Invalid data" in msg or "could not" in msg.lower() or "decode" in msg.lower():
-                msg = "הקובץ לא נקרא כשמע או וידאו. אולי הוא פגום או בפורמט אחר."
-            job.update(state="error", error=msg)
-            log("FAILED %s\n%s" % (job["name"], traceback.format_exc()))
-        finally:
-            stash_audio(job)
+def transcribe_job(job):
+    if gpu["holder"] == "ai":
+        ai.unload()
+        gpu["holder"] = "whisper"
+    if status["model"] != "ready":
+        job.update(state="error", error="המודל לא נטען: %s" % status["error"])
+        return
+    job.update(state="running", started=time.time())
+
+    def progress(pct, segs, job=job):
+        job["progress"] = pct
+        job["segments"] = [[a, z, t] for a, z, t in segs]
+
+    try:
+        kw = {}
+        for extra in R.run_hooks("transcribe_kwargs", job):
+            kw.update(extra or {})
+        segs, dur = engine.transcribe(job["path"], progress, **kw)
+        job["segments"] = [[a, z, t] for a, z, t in segs]
+        job.update(phase="speakers", progress=100.0)
+        job["spk"] = engine.find_speakers(segs)
+        if engine.state.get("words") is not None:
+            job["words"] = engine.state.pop("words")
+        R.run_hooks("after_transcribe", job)
+        job["phase"] = None
+        base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
+        engine.write_outputs(base + ".x", job["segments"], job["spk"], job.get("speakers"))
+        job.update(state="done", progress=100.0, duration=dur, out=base,
+                   seconds=time.time() - job["started"], device=engine.state["device"])
+        touch()
+        log("done %s (%.0fs)" % (job["name"], job["seconds"]))
+    except Exception as e:
+        msg = str(e).splitlines()[0][:300] if str(e) else repr(e)
+        if "Invalid data" in msg or "could not" in msg.lower() or "decode" in msg.lower():
+            msg = "הקובץ לא נקרא כשמע או וידאו. אולי הוא פגום או בפורמט אחר."
+        job.update(state="error", error=msg)
+        log("FAILED %s\n%s" % (job["name"], traceback.format_exc()))
+    finally:
+        engine.state["audio"] = None   # a failed job must not keep the decoded file in memory
+        stash_audio(job)
 
 
 def stash_audio(job):
@@ -252,16 +297,23 @@ def export_blocks(title, snap):
             for kind, t in ai.as_blocks(j["ai"])[1:]:
                 b.append(("h2" if kind == "h" else kind, t))
             b.append(("h2", "תמלול"))
-        text = j.get("edited") or engine.plain_text(j.get("segments") or [])
+        text = j.get("edited") or kept_text(j)
         b += [("p", p) for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     return b
 
 
+def kept_text(job):
+    """Transcript text with speaker names, without the parts the user cut."""
+    segs, spk = editor.keep_segments(job.get("segments") or [], job.get("spk"), job.get("cuts"))
+    return engine.plain_text(segs, spk, job.get("speakers"))
+
+
 def public(job):
     keys = ("id", "name", "size", "state", "progress", "error", "duration", "seconds", "device", "out",
-            "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks")
+            "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks", "phase")
     d = {k: job.get(k) for k in keys}
-    d["text"] = engine.plain_text(job.get("segments", []))
+    d["text"] = kept_text(job)
+    d["speakers"] = len(set(job["spk"])) if job.get("spk") else 0
     d["has_audio"] = bool(audio_of(job))
     d["created"] = job.get("created")
     if job.get("state") == "running" and job.get("started"):
@@ -364,12 +416,13 @@ class Handler(BaseHTTPRequestHandler):
         if not appbase.request_ok(self, self.server.server_address[1], False):
             return self.send(403, {"error": "forbidden"})
         last_ping[0] = time.time()
-        if u.path == "/":
-            with open(UI, "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
-        if u.path in STATIC:
-            fn, ctype = STATIC[u.path]
-            with open(os.path.join(engine.HERE, fn), "rb") as f:
+        if u.path == "/" or u.path.startswith("/ui/"):
+            rel = "index.html" if u.path == "/" else urllib.parse.unquote(u.path[4:])
+            full = os.path.normpath(os.path.join(UI_DIR, rel))
+            ctype = UI_TYPES.get(os.path.splitext(full)[1].lower())
+            if not ctype or not full.startswith(UI_DIR + os.sep) or not os.path.isfile(full):
+                return self.send(404, {"error": "not found"})
+            with open(full, "rb") as f:
                 return self.send(200, f.read(), ctype)
         if u.path == "/api/audio":
             job = jobs.get((q.get("id") or [""])[0])
@@ -420,6 +473,16 @@ class Handler(BaseHTTPRequestHandler):
             os.makedirs(OUT_DIR, exist_ok=True)
             os.startfile(OUT_DIR)
             return self.send(200, {"ok": True})
+        if u.path == "/api/job":
+            job = jobs.get((q.get("id") or [""])[0])
+            if not job:
+                return self.send(404, {"error": "not found"})
+            d = public(job)
+            for k in ("segments", "spk", "words", "speakers", "cuts", "chat"):
+                d[k] = job.get(k)
+            return self.send(200, d)
+        if u.path in R.GET:
+            return R.GET[u.path](self, q)
         return self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -528,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
             p = audio_of(job) if job else None
             if not job or job["state"] != "error" or not p:
                 return self.send(400, {"error": "no audio"})
-            job.update(state="queued", error=None, progress=0.0, segments=[], path=p)
+            job.update(state="queued", error=None, progress=0.0, segments=[], spk=None, path=p)
             touch()
             todo.put(job["id"])
             return self.send(200, {"ok": True})
@@ -551,6 +614,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 return self.send(500, {"error": "השמירה נכשלה: %s" % e})
             project.update(id=pid, name=name, dirty=False, restored=False)
+            R.run_hooks("after_save", pid, name, snap)
             autosave_now()
             log("project saved: %s (%d recordings)" % (name, len(snap)))
             return self.send(200, {"ok": True, "id": pid})
@@ -596,7 +660,12 @@ class Handler(BaseHTTPRequestHandler):
             projects.delete(pid)
             if project["id"] == pid:
                 project.update(id=None, dirty=bool(jobs))
+            R.run_hooks("after_delete", pid)
             return self.send(200, {"ok": True})
+        if u.path in R.POST:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = R.parse_body(self.rfile.read(length) if length else b"")
+            return R.POST[u.path](self, q, body)
         return self.send(404, {"error": "not found"})
 
 
@@ -631,11 +700,49 @@ def restore_autosave():
     log("restored %d unsaved recordings from autosave" % len(d["jobs"]))
 
 
+def watch_parent(server, pid):
+    """HW_SHELL: stop when the shell process is gone (crash, kill) - never leave python running."""
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    h = k32.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
+    if not h:
+        log("shell process %d not found - exiting" % pid)
+    else:
+        k32.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)
+        log("shell closed - exiting")
+    shell_stop(server)
+
+
+def watch_stdin(server):
+    """HW_SHELL: the shell closes our stdin when its window closes."""
+    try:   # raw fd reads: a buffered reader blocked here would abort the interpreter at exit
+        fd = sys.stdin.fileno()
+        while os.read(fd, 4096):
+            pass
+    except Exception:
+        pass
+    log("shell asked to stop")
+    shell_stop(server)
+
+
+def shell_stop(server):
+    t = threading.Timer(8, lambda: os._exit(0))   # never hang around if shutdown sticks
+    t.daemon = True
+    t.start()
+    try:
+        autosave_now()   # unsaved work comes back on the next start
+    except Exception:
+        pass
+    server.shutdown()
+
+
 def main():
     try:
         server, port = appbase.bind(Handler, PORT)
     except OSError as e:
-        appbase.message_box("Hebrew Whisper could not start:\n%s" % e)
+        if not SHELL:
+            appbase.message_box("Hebrew Whisper could not start:\n%s" % e)
+        log("could not start: %s" % e)
         return 1
     url = "http://127.0.0.1:%d/" % port
     if server is None:
@@ -644,15 +751,36 @@ def main():
             window.open_window(url)
         return 0
     srv["server"] = server
+    R.ctx = types.SimpleNamespace(jobs=jobs, order=order, lock=lock, log=log, OUT_DIR=OUT_DIR, project=project,
+                                  touch=touch, audio_of=audio_of, todo=todo, engine=engine, gpu=gpu,
+                                  status=status, projects=projects, gpu_lock=gpu_lock)
+    R.load_plugins()
     restore_autosave()
     appbase.clean_incoming(WORK_DIR, {j.get("path") for j in jobs.values()})
     threading.Thread(target=autosave_loop, daemon=True).start()
     threading.Thread(target=upd.loop, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
-    threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
-    log("Hebrew Whisper %s on %s" % (VERSION, url))
+    exit_code = [0]
+    if SHELL:
+        apply0 = upd.apply
+
+        def apply_and_tell_shell():
+            apply0()
+            exit_code[0] = EXIT_UPDATE
+        upd.apply = apply_and_tell_shell
+        try:
+            ppid = int(os.environ.get("HW_PARENT_PID") or 0)
+        except ValueError:
+            ppid = 0
+        if ppid:
+            threading.Thread(target=watch_parent, args=(server, ppid), daemon=True).start()
+        if sys.stdin is not None:
+            threading.Thread(target=watch_stdin, args=(server,), daemon=True).start()
+    else:
+        threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
+    log("Hebrew Whisper %s on %s%s" % (VERSION, url, " (desktop shell)" if SHELL else ""))
     if os.environ.get("HW_NO_BROWSER") != "1":
-        window.ensure_shortcut(engine.ROOT)
+        threading.Thread(target=window.ensure_shortcut, args=(engine.ROOT,), daemon=True).start()
         proc = window.open_window(url)
         if proc:
             win["app"] = True
@@ -661,8 +789,16 @@ def main():
         server.serve_forever()
     finally:
         ai.stop()
-    return 0
-
+    if SHELL:
+        # Leave at once with our code (EXIT_UPDATE tells the shell to quit quietly): the watcher
+        # threads are still blocked in the OS and must not hold up interpreter shutdown.
+        log("engine stopped (exit %d)" % exit_code[0])
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(exit_code[0])
+    return exit_code[0]
 
 if __name__ == "__main__":
     try:

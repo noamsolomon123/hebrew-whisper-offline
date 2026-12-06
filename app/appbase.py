@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import shutil
+import threading
 import socket
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -44,6 +45,9 @@ def _writable(d):
 
 
 def out_dir():
+    if os.environ.get("HW_OUT"):   # tests / parallel dev servers: a private output folder
+        os.makedirs(os.environ["HW_OUT"], exist_ok=True)
+        return os.environ["HW_OUT"]
     # A folder that already holds our work wins (history lives there); then the real Documents
     # (may be redirected, or blocked by OneDrive / Controlled Folder Access); then the local fallbacks.
     home_docs = os.path.join(os.path.expanduser("~"), "Documents")
@@ -125,7 +129,8 @@ def clean_incoming(folder, keep_paths):
 
 
 def write_json_atomic(path, data):
-    tmp = path + ".tmp"
+    # own tmp per writer thread: two threads writing the same file never share a half-written tmp
+    tmp = "%s.%d.tmp" % (path, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)

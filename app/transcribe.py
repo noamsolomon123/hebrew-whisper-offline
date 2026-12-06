@@ -16,7 +16,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-MODEL_DIR = os.path.join(ROOT, "model")
+MODEL_DIR = os.environ.get("HW_MODEL_DIR") or os.path.join(ROOT, "model")
 SAMPLE = os.path.join(HERE, "sample-he.mp3")
 MEDIA_EXT = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".amr",
@@ -29,8 +29,11 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 def add_cuda_dlls():
     # cuBLAS / cuDNN come from the nvidia-* wheels inside the bundle, not from a system CUDA.
-    site = os.path.join(ROOT, "python", "Lib", "site-packages")
-    dirs = glob.glob(os.path.join(site, "nvidia", "*", "bin"))
+    # (also next to the running python: a dev checkout runs the bundle's python from elsewhere)
+    dirs = []
+    for site in (os.path.join(ROOT, "python", "Lib", "site-packages"),
+                 os.path.join(os.path.dirname(sys.executable), "Lib", "site-packages")):
+        dirs += [d for d in glob.glob(os.path.join(site, "nvidia", "*", "bin")) if d not in dirs]
     for d in dirs:
         os.add_dll_directory(d)
     os.environ["PATH"] = os.pathsep.join(dirs + [os.environ.get("PATH", "")])
@@ -139,6 +142,7 @@ def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False):
         state["device"], state["cpu_reason"] = "cuda", None
         _models.pop("cpu", None)
     audio = load_audio(path)
+    state["audio"] = audio   # kept for find_speakers(), which runs right after
     kw = dict(audio=audio, prompt=prompt, hotwords=hotwords, words=words)
     try:
         return run(path, state["device"], on_progress, **kw)
@@ -166,6 +170,31 @@ def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False):
         state["device"] = "cpu"
         state["cpu_reason"] = "memory" if "memory" in msg else "error"
         return run(path, "cpu", on_progress, **kw)
+
+
+def find_speakers(segs, on_progress=None):
+    """Speaker number per segment (0, 1, ...) for the audio transcribed last, or None when one
+    voice was heard (or speaker detection is not installed). Never fails the transcript."""
+    audio, state["audio"] = state.get("audio"), None
+    state["emb"] = None
+    if audio is None or not segs:
+        return None
+    try:
+        import diarize
+        if not diarize.available():
+            print("  speakers: not installed (model-diar\\speaker.onnx / sherpa-onnx)")
+            return None
+        t0 = time.time()
+        spk = diarize.assign(segs, diarize.diarize(audio, on_progress))
+        state["emb"] = diarize.last.get("emb")   # voice prints per speaker, for the voice library
+        print("  speakers: %d (%.0fs)" % (diarize.count(spk), time.time() - t0))
+        return spk
+    except Exception as e:
+        print("  speakers FAILED (transcript kept): %s" % str(e).splitlines()[0][:200])
+        return None
+
+
+SPK_HE = "דובר %d"
 
 
 def ts(sec, sep=","):
@@ -251,14 +280,29 @@ PARA_MAX_CHARS = 700   # ...and so does a long run of speech, at the end of a se
 PARA_HARD_CHARS = 1400  # never longer than this, sentence end or not
 
 
-def paragraphs(segs):
-    out, cur, last_end = [], [], None
-    for seg in segs:
+def spk_name(k, names=None):
+    """"דובר N", or the name the user gave (names = job["speakers"]: {"<k>": {"name": ...}})."""
+    e = (names or {}).get(str(k)) or {}
+    return e.get("name") or SPK_HE % (k + 1)
+
+
+def paragraphs(segs, spk=None, names=None):
+    """Text in paragraphs. With speakers: a new paragraph at every change of speaker, each
+    starting "דובר N: " (or the speaker's name)."""
+    out, cur, last_end, who = [], [], None, None
+    if spk and len(spk) != len(segs):
+        spk = None   # labels from another version of the text: leave them out
+    for i, seg in enumerate(segs):
         a, z, t = seg[0], seg[1], seg[2]
         t = t.strip()
         if not t:
             continue
-        if cur:
+        s = spk[i] if spk else None
+        if spk and s != who:
+            if cur:
+                out.append(" ".join(cur))
+            cur, who = [spk_name(s, names) + ":"], s
+        elif cur:
             size = sum(len(x) + 1 for x in cur)
             gap = a - last_end
             end = cur[-1][-1:] in ".?!"
@@ -274,8 +318,15 @@ def paragraphs(segs):
     return out
 
 
-def plain_text(segs):
-    return "\n\n".join(paragraphs(segs))
+def plain_text(segs, spk=None, names=None):
+    return "\n\n".join(paragraphs(segs, spk, names))
+
+
+def labeled(segs, spk, names=None):
+    """The segments with "דובר N: " in front of each one's text (for the AI)."""
+    if not spk or len(spk) != len(segs):
+        return [tuple(s[:3]) for s in segs]
+    return [(s[0], s[1], spk_name(k, names) + ": " + s[2]) for s, k in zip(segs, spk)]
 
 
 def _xml(s):
@@ -339,13 +390,13 @@ def docx_from_blocks(blocks):
     return buf.getvalue()
 
 
-def write_outputs(path, segs):
+def write_outputs(path, segs, spk=None, names=None):
     base = os.path.splitext(os.path.abspath(path))[0]
     targets = [base]
     fallback = os.path.join(os.path.expanduser("~"), "Documents", "Hebrew-Whisper-Output",
                             os.path.basename(base))
     targets.append(fallback)
-    text = plain_text(segs)
+    text = plain_text(segs, spk, names)
     for b in targets:
         try:
             os.makedirs(os.path.dirname(b), exist_ok=True)
@@ -386,7 +437,7 @@ def main(args):
         t0 = time.time()
         try:
             segs, dur = transcribe(f)
-            b = write_outputs(f, segs)
+            b = write_outputs(f, segs, find_speakers(segs))
             dt = time.time() - t0
             print("  Done in %.0fs (%s, audio %.0fs) -> %s.txt / .docx" % (dt, state["device"], dur or 0, b))
         except Exception as e:
@@ -469,6 +520,20 @@ def selftest():
     hit = all(w in text for w in ("בדיקה", "בעברית"))
     print("  sample check    %s" % ("OK" if hit else "WRONG TEXT"))
     ok = ok and hit
+    try:
+        import diarize
+        if diarize.available():
+            t1 = time.time()
+            n = len({s for _, _, s in diarize.diarize(load_audio(SAMPLE))})
+            spk_ok = n == 1
+            print("  speakers        %s (sample: %d voice, %.1fs)" % ("OK" if spk_ok else "WRONG", n, time.time() - t1))
+        else:
+            spk_ok = False
+            print("  speakers        MISSING (model-diar\\speaker.onnx or sherpa-onnx)")
+    except Exception as e:
+        spk_ok = False
+        print("  speakers ERROR: %s" % str(e).splitlines()[0][:200])
+    ok = ok and spk_ok
     print()
     print("RESULT: %s  (%s)" % ("OK" if ok else "FAIL", "GPU" if state["device"] == "cuda" else "CPU only"))
     return 0 if ok else 1
