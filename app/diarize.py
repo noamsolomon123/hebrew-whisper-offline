@@ -1,0 +1,167 @@
+# Who spoke when ("speaker 1 / speaker 2"), offline, CPU only.
+#
+#   speech (faster-whisper's Silero VAD) -> windows of ~WIN s -> a voice print per window
+#   (3D-Speaker CAM++, ONNX, via sherpa-onnx) -> average-linkage clustering on cosine similarity
+#   -> tiny clusters folded into the nearest real speaker -> lone flips smoothed away.
+# Then every Whisper segment gets the speaker that covers most of it.
+#
+# Measured on a made-up dialog of Hebrew voices with known turns (tests/diar_eval.py).
+# Needs: pip sherpa-onnx, and <install>\model-diar\speaker.onnx. Missing either -> no labels,
+# the transcript is still made.
+
+import os
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+MODEL = os.environ.get("HW_DIAR_MODEL") or os.path.join(ROOT, "model-diar", "speaker.onnx")
+SR = 16000
+WIN = 1.5            # seconds per voice print
+THRESH = float(os.environ.get("HW_DIAR_THRESH", "0.65"))   # cosine distance that splits two speakers
+MIN_SHARE = 0.04     # a "speaker" with less of the talk than this (and < MIN_SEC) is noise
+MIN_SEC = 6.0
+MAX_WINS = 2500
+
+_ex = []
+
+
+def available():
+    if not os.path.isfile(MODEL):
+        return False
+    try:
+        import sherpa_onnx  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _extractor():
+    if not _ex:
+        import sherpa_onnx
+        cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=MODEL, num_threads=max(2, min(8, (os.cpu_count() or 4) - 1)))
+        _ex.append(sherpa_onnx.SpeakerEmbeddingExtractor(cfg))
+    return _ex[0]
+
+
+def _windows(audio):
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    regs = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160))
+    # clustering is quadratic per step: a long recording gets longer windows (<= MAX_WINS of them)
+    speech = sum(r["end"] - r["start"] for r in regs) / SR
+    win = max(WIN, speech / MAX_WINS)
+    out = []
+    for r in regs:
+        a, z = r["start"], r["end"]
+        if z - a < 0.4 * SR:
+            continue
+        n = max(1, int(round((z - a) / SR / win)))
+        step = (z - a) / n
+        out += [(int(a + k * step), int(a + (k + 1) * step)) for k in range(n)]
+    return out
+
+
+def _embed(audio, wins, progress=None):
+    ex = _extractor()
+    E = np.zeros((len(wins), ex.dim), np.float32)
+    for i, (a, z) in enumerate(wins):
+        s = ex.create_stream()
+        s.accept_waveform(SR, audio[a:z])
+        s.input_finished()
+        v = np.asarray(ex.compute(s), np.float32)
+        E[i] = v / (np.linalg.norm(v) + 1e-9)
+        if progress and i % 50 == 0:
+            progress(100.0 * i / len(wins))
+    return E
+
+
+def _cluster(E, thresh):
+    """Average linkage on cosine similarity (Lance-Williams update), stops at 1 - thresh."""
+    n = len(E)
+    S = E @ E.T
+    np.fill_diagonal(S, -np.inf)
+    size = np.ones(n)
+    alive = np.ones(n, bool)
+    lab = np.arange(n)
+    stop = 1.0 - thresh
+    for _ in range(n - 1):
+        k = int(np.argmax(S))
+        i, j = divmod(k, n)
+        if S[i, j] < stop:
+            break
+        merged = (size[i] * S[i] + size[j] * S[j]) / (size[i] + size[j])
+        S[i], S[:, i] = merged, merged
+        S[i, i] = -np.inf
+        S[j], S[:, j] = -np.inf, -np.inf
+        size[i] += size[j]
+        alive[j] = False
+        lab[lab == j] = i
+    return lab
+
+
+def _fold_small(E, lab, dur):
+    """Clusters with too little talk (a cough, a laugh, a door) join the nearest real speaker."""
+    total = dur.sum()
+    talk = {c: dur[lab == c].sum() for c in set(lab)}
+    big = [c for c, t in talk.items() if t >= MIN_SEC or t >= MIN_SHARE * total]
+    if not big:
+        big = [max(talk, key=talk.get)]
+    C = {c: E[lab == c].mean(0) for c in big}
+    for c in big:
+        C[c] /= np.linalg.norm(C[c]) + 1e-9
+    out = lab.copy()
+    for i, c in enumerate(lab):
+        if c not in C:
+            out[i] = max(C, key=lambda b: float(E[i] @ C[b]))
+    return out
+
+
+def _smooth(lab, wins):
+    """A single window that differs from both neighbours inside one stretch of speech is noise."""
+    out = lab.copy()
+    for i in range(1, len(lab) - 1):
+        joined = wins[i][0] - wins[i - 1][1] < 0.3 * SR and wins[i + 1][0] - wins[i][1] < 0.3 * SR
+        if joined and lab[i - 1] == lab[i + 1] != lab[i]:
+            out[i] = lab[i - 1]
+    return out
+
+
+def diarize(audio, progress=None, thresh=None):
+    """-> [(start_sec, end_sec, speaker)], speakers numbered 0, 1, ... in order of first word."""
+    wins = _windows(audio)
+    if len(wins) < 2:
+        return [(a / SR, z / SR, 0) for a, z in wins]
+    E = _embed(audio, wins, progress)
+    lab = _cluster(E, THRESH if thresh is None else thresh)
+    dur = np.array([(z - a) / SR for a, z in wins])
+    lab = _smooth(_fold_small(E, lab, dur), wins)
+    order = {}
+    for c in lab:
+        order.setdefault(int(c), len(order))
+    return [(a / SR, z / SR, order[int(c)]) for (a, z), c in zip(wins, lab)]
+
+
+def assign(segs, turns):
+    """Speaker of each (start, end, text) segment: the one heard most inside it; a segment with
+    no voice print in it takes the nearest one. None when there is only one speaker."""
+    if len({s for _, _, s in turns}) < 2:
+        return None
+    out = []
+    for seg in segs:
+        a, z = seg[0], seg[1]
+        cover = {}
+        for ta, tz, s in turns:
+            o = min(z, tz) - max(a, ta)
+            if o > 0:
+                cover[s] = cover.get(s, 0) + o
+        if cover:
+            out.append(max(cover, key=cover.get))
+        else:
+            mid = (a + z) / 2
+            out.append(min(turns, key=lambda t: abs((t[0] + t[1]) / 2 - mid))[2])
+    return out
+
+
+def count(spk):
+    return len(set(spk)) if spk else 1

@@ -40,8 +40,9 @@ function etaText(j) {
 function stateText(j) {
   if (j.uploading) return "מעלה… " + Math.round(j.pct) + "%";
   if (j.state === "queued") return j.ahead ? `בתור · ${j.ahead} לפני` : "בתור · הבא";
+  if (j.state === "running" && j.phase === "speakers") return "מזהה דוברים…";
   if (j.state === "running") return "מתמלל " + Math.round(j.progress || 0) + "% · " + etaText(j);
-  if (j.state === "done") return fmtTime(j.duration) + " · " + fmtWhen(j.created) + (j.device === "cpu" ? " · מעבד" : "");
+  if (j.state === "done") return fmtTime(j.duration) + " · " + fmtWhen(j.created) + (j.speakers > 1 ? " · " + j.speakers + " דוברים" : "") + (j.device === "cpu" ? " · מעבד" : "");
   if (j.state === "error") return '<span class="e">התמלול נכשל</span>';
   return "";
 }
@@ -130,6 +131,7 @@ function renderText() {
   for (const b of ["#copy", "#dlTxt", "#dlDocx"]) $(b).disabled = !can;
   $("#findBtn").disabled = !(j && j.text);
   $("#renameBtn").hidden = !j;
+  $("#spkBtn").hidden = !(can && j.speakers > 1);
   $("#aiBtn").disabled = !can || j.ai_state === "running" || j.ai_state === "queued" || model.model !== "ready";
   $("#edited").hidden = !(can && currentText(j) !== j.text);
   const hasAi = j && j.ai_state;
@@ -146,7 +148,7 @@ function renderText() {
     return;
   }
   $("#tTitle").textContent = stem(j); $("#tTitle").title = j.name;
-  $("#tMeta").innerHTML = j.state === "done" ? fmtTime(j.duration) + " · תומלל ב-" + fmtTime(j.seconds) : stateText(j);
+  $("#tMeta").innerHTML = j.state === "done" ? fmtTime(j.duration) + " · תומלל ב-" + fmtTime(j.seconds) + (j.speakers > 1 ? " · " + j.speakers + " דוברים" : "") : stateText(j);
   const live = j.state === "running" && !j.text ? Math.round(j.progress) + ":" + (j.eta | 0) : "";
   const key = [j.id, tab, j.state, j.text.length, j.ai_state, j.ai_msg, j.ahead, live].join(":");
   if (key === lastRendered) return;
@@ -192,7 +194,7 @@ async function poll() {
     else if (model.model === "error") { dot.classList.add("err"); t.textContent = "שגיאה בטעינת המודל"; t.title = model.error || ""; }
     else { dot.classList.add("ok"); t.textContent = model.device === "cuda" ? "מוכן · כרטיס גרפי" : "מוכן · מעבד (איטי)"; }
     const run = jobs.find(j => j.state === "running");
-    if (run) t.textContent = "מתמלל " + Math.round(run.progress || 0) + "%" + (jobs.filter(j => j.state === "queued").length ? " · עוד " + jobs.filter(j => j.state === "queued").length + " בתור" : "");
+    if (run) t.textContent = (run.phase === "speakers" ? "מזהה דוברים" : "מתמלל " + Math.round(run.progress || 0) + "%") + (jobs.filter(j => j.state === "queued").length ? " · עוד " + jobs.filter(j => j.state === "queued").length + " בתור" : "");
     if (run || jobs.some(j => j.ai_state === "running")) dot.classList.add("busy");
     if (!sel || !selJob()) {
       const pick = run || jobs[jobs.length - 1];
@@ -731,6 +733,23 @@ $("#exportAll").onclick = async () => {
   toast("הקובץ נשמר בתיקיית ההורדות");
 };
 $("#openFolder").onclick = () => fetch("/api/open-folder");
+
+/* ---- speaker names: "דובר 1:" -> "רוני:" at the start of every paragraph of that speaker ---- */
+$("#spkBtn").onclick = async () => {
+  const j = selJob(); if (!j || j.state !== "done" || !(j.speakers > 1)) return;
+  let t = tx.value, done = 0;
+  for (let k = 1; k <= j.speakers; k++) {
+    const re = new RegExp("(^|\\n)דובר " + k + ":", "g");
+    if (!re.test(t)) continue;
+    const name = await promptBox("שם לדובר " + k + " (ריק = להשאיר)", "");
+    if (name == null) break;
+    const clean = name.replace(/[\r\n:]/g, " ").trim();
+    if (!clean) continue;
+    t = t.replace(new RegExp("(^|\\n)דובר " + k + ":", "g"), (m, p) => p + clean + ":");
+    done++;
+  }
+  if (done) { tx.value = t; textChanged(); toast("השמות עודכנו בתמלול"); }
+};
 
 /* ---- software updates (kits in the updates folder, see updates.py) ---- */
 let upd = null, updating = null, updSeen = null, lastSeen = false;

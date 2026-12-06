@@ -147,7 +147,7 @@ def run_ai(job, edited):
         job["ai_msg"] = msg
 
     try:
-        segs = [tuple(x) for x in job["segments"]]
+        segs = engine.labeled(job["segments"], job.get("spk"))   # "דובר 2: ..." helps the AI tell who does what
         res = ai.organize(segs, job["name"], edited or None, say, log)
         job.update(ai=res, ai_state="done", ai_msg="", done_tasks=[])
         touch()
@@ -192,8 +192,11 @@ def worker():
         try:
             segs, dur = engine.transcribe(job["path"], progress)
             job["segments"] = [[a, z, t] for a, z, t in segs]
+            job.update(phase="speakers", progress=100.0)
+            job["spk"] = engine.find_speakers(segs)
+            job["phase"] = None
             base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
-            engine.write_outputs(base + ".x", segs)
+            engine.write_outputs(base + ".x", segs, job["spk"])
             job.update(state="done", progress=100.0, duration=dur, out=base,
                        seconds=time.time() - job["started"], device=engine.state["device"])
             touch()
@@ -252,16 +255,17 @@ def export_blocks(title, snap):
             for kind, t in ai.as_blocks(j["ai"])[1:]:
                 b.append(("h2" if kind == "h" else kind, t))
             b.append(("h2", "תמלול"))
-        text = j.get("edited") or engine.plain_text(j.get("segments") or [])
+        text = j.get("edited") or engine.plain_text(j.get("segments") or [], j.get("spk"))
         b += [("p", p) for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     return b
 
 
 def public(job):
     keys = ("id", "name", "size", "state", "progress", "error", "duration", "seconds", "device", "out",
-            "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks")
+            "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks", "phase")
     d = {k: job.get(k) for k in keys}
-    d["text"] = engine.plain_text(job.get("segments", []))
+    d["text"] = engine.plain_text(job.get("segments", []), job.get("spk"))
+    d["speakers"] = len(set(job["spk"])) if job.get("spk") else 0
     d["has_audio"] = bool(audio_of(job))
     d["created"] = job.get("created")
     if job.get("state") == "running" and job.get("started"):
@@ -528,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             p = audio_of(job) if job else None
             if not job or job["state"] != "error" or not p:
                 return self.send(400, {"error": "no audio"})
-            job.update(state="queued", error=None, progress=0.0, segments=[], path=p)
+            job.update(state="queued", error=None, progress=0.0, segments=[], spk=None, path=p)
             touch()
             todo.put(job["id"])
             return self.send(200, {"ok": True})
