@@ -75,20 +75,29 @@ def hotwords(d):
     return ", ".join(out) or None
 
 
-def _pattern(word):
-    # whole word, optionally after Hebrew prefix letters: "ו" + "רפאל" -> "ורפאל" also fixed
-    # (not for 1-2 letter words: "שה" must not hit "משה")
-    pre = "[%s]{0,3}" % PREFIX if len(word) >= 3 else ""
-    return re.compile(r"(?<!\w)(%s)%s(?!\w)" % (pre, re.escape(word)))
+def _pattern(fixes):
+    # One pass, longest "from" first, so phrases win and a fix never re-fixes another's output.
+    # Whole words only, optionally after Hebrew prefix letters ("ו" + "רפאל" -> "ורפאל" fixed too);
+    # 1-2 letter words take no prefix ("שה" must not hit "משה").
+    alts = []
+    for f in sorted(fixes, key=lambda f: -len(f["from"])):
+        pre = "[%s]{0,3}" % PREFIX if len(f["from"]) >= 3 else ""
+        alts.append("(?:(?P<p%d>%s)%s)" % (len(alts), pre, re.escape(f["from"])))
+    return re.compile(r"(?<!\w)(?:%s)(?!\w)" % "|".join(alts)), sorted(fixes, key=lambda f: -len(f["from"]))
 
 
 def apply(text, fixes):
-    """Learned fixes on a text (longest 'from' first, so phrases win over single words)."""
-    if not text:
+    """Learned fixes on a text."""
+    if not text or not fixes:
         return text
-    for f in sorted(fixes or [], key=lambda f: -len(f["from"])):
-        text = _pattern(f["from"]).sub(lambda m, to=f["to"]: m.group(1) + to, text)
-    return text
+    rx, order = _pattern(fixes)
+
+    def rep(m):
+        for i, f in enumerate(order):
+            if m.group("p%d" % i) is not None:
+                return m.group("p%d" % i) + f["to"]
+        return m.group(0)
+    return rx.sub(rep, text)
 
 
 def _strip(w):
