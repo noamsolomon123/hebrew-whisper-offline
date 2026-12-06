@@ -2,7 +2,8 @@
 // agents build in parallel (voices, vocab, fix, peaks, cuts, export-audio, import-path, chat, prompts,
 // search) with realistic Hebrew data, and adds a fake 1-hour meeting "mock1h" for performance tests.
 // Real endpoints (status, job, upload, history, ...) still go to the real server and get patched.
-// ?mock=1&na=1 makes every v2 endpoint answer 404 (tests the "not available" states).
+// ?mock=1&na=1 makes every v2 endpoint answer 404 (tests the "not available" states); &nolong = no fake
+// meeting; &loading = model still loading; &empty = no recordings.
 const real = window.fetch.bind(window);
 const Q = new URLSearchParams(location.search);
 const NA = Q.has("na");
@@ -154,6 +155,8 @@ window.fetch = async (url, opts) => {
   if (path === "/api/status" && r.ok) {
     const d = await r.json();
     if (LONG && LONG.state !== "removed") { const { _detail, ...pub } = LONG; d.jobs = [pub, ...d.jobs]; }
+    if (Q.has("loading")) d.model = { model: "loading", device: null, error: null };   // engine-not-ready screens
+    if (Q.has("empty")) { d.jobs = []; d.project = { id: null, name: "", dirty: false, restored: false }; }
     return json(d);
   }
   if (path === "/api/job" && r.ok) { const d = await r.json(); realJobs[d.id] = d; return json(patchJob(d)); }

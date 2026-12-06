@@ -47,7 +47,13 @@ async function loadPeaks() {
     if (S.job && S.job.id === j.id) { V.peaks = d.peaks || []; if (d.duration && !j.duration) j.duration = d.duration; dirty(); }
   } catch (e) { V.peaksNA = isNA(e); V.peaksFor = isNA(e) ? j.id : null; dirty(); }
 }
-on("job", switched => { if (switched) { V.t0 = 0; V.span = dur(); V.peaksFor = null; } clampView(); loadPeaks(); dirty(); });
+on("job", switched => {
+  const d = dur();
+  // new job, or the duration became known/grew while the whole recording was in view (live transcription): fit
+  if (switched || (d !== V.lastDur && V.span >= (V.lastDur || 0) - 0.05)) { V.t0 = 0; V.span = d; }
+  if (switched) V.peaksFor = null;
+  V.lastDur = d; clampView(); loadPeaks(); dirty();
+});
 on("cuts", dirty);
 on("speakers", dirty);
 

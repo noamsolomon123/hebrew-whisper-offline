@@ -34,7 +34,7 @@ function wordsFor(j) {
 export function segText(i) { return T.segWords[i] ? T.segWords[i].w.map(w => w[2]).join(" ") : ""; }
 export function render(force) {
   const j = S.job, pj = selJob();
-  const key = j ? [j.id, j.state, (j.segments || []).length, j.segments && j.segments.length ? j.segments[j.segments.length - 1][2] : "", JSON.stringify(j.speakers || {}), (j.words || []).length].join("|") : "none:" + S.model.model + ":" + (pj && pj.state);
+  const key = j ? [j.id, j.state, (j.segments || []).length, j.segments && j.segments.length ? j.segments[j.segments.length - 1][2] : "", JSON.stringify(j.speakers || {}), (j.words || []).length].join("|") : "none:" + S.model.model + ":" + (pj ? [pj.id, pj.state, pj.phase, Math.round(pj.progress || 0), pj.eta | 0, pj.ahead, pj.uploading && Math.round(pj.pct)].join(":") : "");
   if (!force && key === T.key) return;
   T.key = key; T.cur = T.curSeg = -1; T.editing = -1;
   $("#txTools").hidden = !(j && (j.segments || []).length);
@@ -250,4 +250,4 @@ function showLegacy() {
 }
 export const jobStem = () => stem(S.job ? S.job.name : "תמלול");
 on("job", () => render());
-on("status", () => { if (!S.job) render(); });
+on("status", () => { if (!S.job || !(S.job.segments || []).length) render(); });

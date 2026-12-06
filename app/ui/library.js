@@ -192,6 +192,11 @@ $("#btnExportAll").onclick = async () => {
   await saveBlob(await r.blob(), (S.project.name || "פרויקט") + ".docx");
 };
 $("#btnFolder").onclick = () => hwFetch("/api/open-folder");
-on("status", () => { renderLib(); paintProject(); });
+let lastProj = "";
+on("status", () => {
+  const k = S.project.id + "|" + S.project.name + "|" + S.project.dirty;
+  if (k !== lastProj) { lastProj = k; loadHistory(); }   // saved / opened elsewhere (Ctrl+S, autosave restore)
+  renderLib(); paintProject();
+});
 on("select", renderLib);
 on("saved", loadHistory);
