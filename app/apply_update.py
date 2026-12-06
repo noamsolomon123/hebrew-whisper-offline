@@ -143,20 +143,21 @@ def shell_pids(root):
                         n = wintypes.DWORD(1024)
                         if k32.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(n)):
                             if os.path.normcase(os.path.abspath(buf.value)) == want:
-                                out.append(e.th32ProcessID)
+                                out.append((e.th32ProcessID, e.th32ParentProcessID))
                         k32.CloseHandle(ctypes.c_void_p(h))
                 ok = k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(e))
         finally:
             k32.CloseHandle(ctypes.c_void_p(snap))
     except Exception:
         pass
-    return out
+    pids = {p for p, _ in out}
+    return [p for p, pp in out if pp not in pids]   # the app itself, not its helper processes
 
 
 def _taskkill(pid, force=False):
     tk = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
     try:
-        subprocess.run([tk, "/PID", str(pid), "/T"] + (["/F"] if force else []), timeout=15,
+        subprocess.run([tk, "/PID", str(pid)] + (["/T", "/F"] if force else []), timeout=15,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:
@@ -167,7 +168,7 @@ def wait_closed(seconds, root=None):
     """Waits for the engine (its ports) and the desktop app window (shell\\HebrewWhisper.exe) to close.
     The app quits by itself when the update starts; after 10 s it is asked to close (like the X)."""
     t0 = time.time()
-    asked = False
+    asked = forced = False
     while app_running() or (root and shell_pids(root)):
         if time.time() - t0 > seconds:
             return False
@@ -176,6 +177,12 @@ def wait_closed(seconds, root=None):
             for pid in shell_pids(root):
                 say("asking Hebrew Whisper (pid %d) to close" % pid)
                 _taskkill(pid)
+        elif root and not forced and time.time() - t0 > 25 and not app_running():
+            # the engine (and so the open work) is already closed: only the window is left
+            forced = True
+            for pid in shell_pids(root):
+                say("closing Hebrew Whisper (pid %d)" % pid)
+                _taskkill(pid, True)
         time.sleep(1)
     time.sleep(1.5)   # the process lets go of its files a moment after the port
     return True

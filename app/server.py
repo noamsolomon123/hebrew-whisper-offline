@@ -689,8 +689,9 @@ def watch_parent(server, pid):
 
 def watch_stdin(server):
     """HW_SHELL: the shell closes our stdin when its window closes."""
-    try:
-        while sys.stdin.buffer.read(4096):
+    try:   # raw fd reads: a buffered reader blocked here would abort the interpreter at exit
+        fd = sys.stdin.fileno()
+        while os.read(fd, 4096):
             pass
     except Exception:
         pass
@@ -762,6 +763,15 @@ def main():
         server.serve_forever()
     finally:
         ai.stop()
+    if SHELL:
+        # Leave at once with our code (EXIT_UPDATE tells the shell to quit quietly): the watcher
+        # threads are still blocked in the OS and must not hold up interpreter shutdown.
+        log("engine stopped (exit %d)" % exit_code[0])
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(exit_code[0])
     return exit_code[0]
 
 if __name__ == "__main__":
