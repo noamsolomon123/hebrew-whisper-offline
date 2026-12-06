@@ -699,7 +699,9 @@ def watch_stdin(server):
 
 
 def shell_stop(server):
-    threading.Timer(8, lambda: os._exit(0)).start()   # never hang around if shutdown sticks
+    t = threading.Timer(8, lambda: os._exit(0))   # never hang around if shutdown sticks
+    t.daemon = True
+    t.start()
     try:
         autosave_now()   # unsaved work comes back on the next start
     except Exception:
