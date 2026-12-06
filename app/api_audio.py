@@ -201,7 +201,10 @@ def set_speaker(h, q, body):
 # ---------------------------------------------------------------- vocabulary
 
 def transcribe_kwargs(job):
-    return {"hotwords": vocab.hotwords(vocab.load(VOCAB())), "words": True}
+    hw = vocab.hotwords(vocab.load(VOCAB()))
+    if hw:
+        ctx.log("hotwords for %s: %s" % (job.get("name"), hw[:200]))
+    return {"hotwords": hw, "words": True}
 
 
 def after_transcribe_fixes(job):

@@ -29,8 +29,11 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 def add_cuda_dlls():
     # cuBLAS / cuDNN come from the nvidia-* wheels inside the bundle, not from a system CUDA.
-    site = os.path.join(ROOT, "python", "Lib", "site-packages")
-    dirs = glob.glob(os.path.join(site, "nvidia", "*", "bin"))
+    # (also next to the running python: a dev checkout runs the bundle's python from elsewhere)
+    dirs = []
+    for site in (os.path.join(ROOT, "python", "Lib", "site-packages"),
+                 os.path.join(os.path.dirname(sys.executable), "Lib", "site-packages")):
+        dirs += [d for d in glob.glob(os.path.join(site, "nvidia", "*", "bin")) if d not in dirs]
     for d in dirs:
         os.add_dll_directory(d)
     os.environ["PATH"] = os.pathsep.join(dirs + [os.environ.get("PATH", "")])
