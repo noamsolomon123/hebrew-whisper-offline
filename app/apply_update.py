@@ -111,14 +111,126 @@ def app_running():
     return False
 
 
-def wait_closed(seconds):
+def shell_pids(root):
+    """PIDs of <root>\\shell\\HebrewWhisper.exe (the 2.0 desktop app) - by full path, so another
+    install or another program is never touched."""
+    want = os.path.normcase(os.path.abspath(os.path.join(root, "shell", "HebrewWhisper.exe")))
+    out = []
+    try:
+        from ctypes import wintypes
+
+        class PE(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+                        ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+        k32 = ctypes.windll.kernel32
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        k32.OpenProcess.restype = ctypes.c_void_p
+        snap = k32.CreateToolhelp32Snapshot(2, 0)   # TH32CS_SNAPPROCESS
+        if not snap or snap == ctypes.c_void_p(-1).value:
+            return out
+        try:
+            e = PE()
+            e.dwSize = ctypes.sizeof(PE)
+            ok = k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(e))
+            while ok:
+                if e.szExeFile.lower() == "hebrewwhisper.exe":
+                    h = k32.OpenProcess(0x1000, False, e.th32ProcessID)   # QUERY_LIMITED_INFORMATION
+                    if h:
+                        buf = ctypes.create_unicode_buffer(1024)
+                        n = wintypes.DWORD(1024)
+                        if k32.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(n)):
+                            if os.path.normcase(os.path.abspath(buf.value)) == want:
+                                out.append(e.th32ProcessID)
+                        k32.CloseHandle(ctypes.c_void_p(h))
+                ok = k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(e))
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(snap))
+    except Exception:
+        pass
+    return out
+
+
+def _taskkill(pid, force=False):
+    tk = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+    try:
+        subprocess.run([tk, "/PID", str(pid), "/T"] + (["/F"] if force else []), timeout=15,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        pass
+
+
+def wait_closed(seconds, root=None):
+    """Waits for the engine (its ports) and the desktop app window (shell\\HebrewWhisper.exe) to close.
+    The app quits by itself when the update starts; after 10 s it is asked to close (like the X)."""
     t0 = time.time()
-    while app_running():
+    asked = False
+    while app_running() or (root and shell_pids(root)):
         if time.time() - t0 > seconds:
             return False
+        if root and not asked and time.time() - t0 > 10:
+            asked = True
+            for pid in shell_pids(root):
+                say("asking Hebrew Whisper (pid %d) to close" % pid)
+                _taskkill(pid)
         time.sleep(1)
     time.sleep(1.5)   # the process lets go of its files a moment after the port
     return True
+
+
+# Same logic as window.ensure_shortcut (copied: this file runs from the kit, stdlib only).
+SHORTCUT_NAME = "\u05ea\u05de\u05dc\u05d5\u05dc \u05e2\u05d1\u05e8\u05d9\u05ea"   # "תמלול עברית"
+SHORTCUT_PS = (
+    "$w=New-Object -ComObject WScript.Shell;"
+    "foreach($k in 'Desktop','Programs'){"
+    " $d=[Environment]::GetFolderPath($k); if(-not $d -or -not (Test-Path -LiteralPath $d)){continue};"
+    " $p=Join-Path $d ($env:HW_NAME+'.lnk');"
+    " if(Test-Path -LiteralPath $p){ $o=$w.CreateShortcut($p);"
+    "  if($o.TargetPath -eq $env:HW_TARGET -and $o.Arguments -eq $env:HW_ARGS){continue} };"
+    " $s=$w.CreateShortcut($p);$s.TargetPath=$env:HW_TARGET;$s.Arguments=$env:HW_ARGS;"
+    " $s.IconLocation=$env:HW_ICON;$s.WorkingDirectory=$env:HW_DIR;$s.Save()}")
+
+
+def ensure_shortcuts(root):
+    """Desktop + Start menu shortcuts -> shell\\HebrewWhisper.exe when it is there, else pythonw."""
+    if os.environ.get("HW_NO_SHORTCUT") == "1":
+        return
+    exe = os.path.join(root, "shell", "HebrewWhisper.exe")
+    if os.path.isfile(exe):
+        target, args = exe, ""
+    else:
+        target, args = (os.path.join(root, "python", "pythonw.exe"),
+                        '-X utf8 "%s"' % os.path.join(root, "app", "server.py"))
+    env = dict(os.environ, HW_NAME=SHORTCUT_NAME, HW_TARGET=target, HW_ARGS=args,
+               HW_ICON=os.path.join(root, "app", "icon.ico"), HW_DIR=root)
+    try:
+        subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                     r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+                        "-NoProfile", "-NonInteractive", "-Command", SHORTCUT_PS],
+                       env=env, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        say("shortcuts -> %s" % target)
+    except Exception as e:
+        say("shortcuts not updated: %s" % e)
+
+
+def close_old_window():
+    """1.x opened the page in an Edge/Chrome --app window with its own profile
+    (%LOCALAPPDATA%\\HebrewWhisper\\window). The 2.0 app has its own window: close the old one."""
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe'\" | "
+          "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:HW_PROFILE) } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    prof = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "HebrewWhisper", "window")
+    try:
+        subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                     r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+                        "-NoProfile", "-NonInteractive", "-Command", ps],
+                       env=dict(os.environ, HW_PROFILE="--user-data-dir=" + prof), timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        pass
 
 
 def safe_rel(rel):
@@ -129,6 +241,13 @@ def safe_rel(rel):
 
 
 def restart(root, quiet):
+    exe = os.path.join(root, "shell", "HebrewWhisper.exe")
+    if os.path.isfile(exe):
+        # 2.0+: the desktop app (it starts the engine). An old 1.x browser window goes away.
+        close_old_window()
+        env = {k: v for k, v in os.environ.items() if k not in ("HW_NO_BROWSER", "HW_SHELL", "HW_PARENT_PID")}
+        subprocess.Popen([exe], cwd=root, env=env, creationflags=0x00000008 | 0x00000200, close_fds=True)
+        return
     env = dict(os.environ)
     if quiet:
         env["HW_NO_BROWSER"] = "1"   # the window that asked for the update reloads by itself
@@ -198,7 +317,7 @@ def install(kit, root, args):
                          "bundle instead." % (base_v, len(bad), ", ".join(bad[:3])))
 
     say("3/5 waiting for Hebrew Whisper to close...")
-    if not wait_closed(args.wait):
+    if not wait_closed(args.wait, root):
         raise RuntimeError("Hebrew Whisper is still open. Close its window and run the update again.")
 
     bdir = os.path.join(root, "_updates", "backup-%s-to-%s" % (old_v, new_v))
@@ -276,7 +395,7 @@ def restore(root, args):
     if not backs:
         raise ValueError("there is no backup to restore")
     bdir = max(backs, key=os.path.getmtime)
-    if not wait_closed(args.wait):
+    if not wait_closed(args.wait, root):
         raise RuntimeError("Hebrew Whisper is still open. Close its window and run this again.")
     r = restore_from(root, bdir)
     shutil.rmtree(bdir, ignore_errors=True)
@@ -308,6 +427,8 @@ def main():
             res, a, b = install(kit, root, args)
             if args.remember:
                 remember(root, kit)
+        if res in ("ok", "restored"):
+            ensure_shortcuts(root)   # 2.0: they open shell\HebrewWhisper.exe (restore: back to pythonw)
         if res == "same":
             say("already on %s - nothing to do" % a)
         write_last(root, {"ok": True, "result": res, "from": a, "to": b, "time": time.time()})

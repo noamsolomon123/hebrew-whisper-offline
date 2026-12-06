@@ -1,7 +1,8 @@
 # Builds the offline Hebrew Whisper bundle and encodes it to text.
+# 2.0: + shell\ (Electron desktop window, renamed HebrewWhisper.exe) + model-diar\speaker.onnx.
 # Runs on blackberry (needs internet). Windows PowerShell 5.1. ASCII only.
 #
-#   build\HebrewWhisper\          the ready-to-run folder (python + libs + model + app)
+#   build\HebrewWhisper\          the ready-to-run folder (python + libs + model + app + shell)
 #   build\HebrewWhisper-text\     the numbered .txt files + DECODE.bat to carry across
 
 param(
@@ -24,7 +25,17 @@ $MODEL_REPO = 'ivrit-ai/whisper-large-v3-ct2'
 $MODEL_REV = 'e9ed4a4a98d761b0f617d668303de2c514236c66'
 $MODEL_FILES = @('config.json', 'model.bin', 'preprocessor_config.json', 'tokenizer.json', 'vocabulary.json')
 $MODEL_BIN_SHA = '765965efd777190f76e8b337520056f00d68e48bb99b2f95d28670b2364a02ce'
-$PIP_PKGS = @('faster-whisper==1.2.1', 'ctranslate2==4.7.1', 'av==16.1.0', 'nvidia-cublas-cu12==12.9.2.10', 'nvidia-cudnn-cu12==9.27.0.42')
+$PIP_PKGS = @('faster-whisper==1.2.1', 'ctranslate2==4.7.1', 'av==16.1.0', 'nvidia-cublas-cu12==12.9.2.10', 'nvidia-cudnn-cu12==9.27.0.42',
+               'sherpa-onnx==2.0.3')
+# The desktop window: Electron, the same version AutoPoint runs on the offline PC. sha256 from the
+# release's SHASUMS256.txt.
+$ELECTRON_VER = '44.3.0'
+$ELECTRON_URL = "https://github.com/electron/electron/releases/download/v$ELECTRON_VER/electron-v$ELECTRON_VER-win32-x64.zip"
+$ELECTRON_SHA = '26bf9a617d58d81772b3d68305d59ee48272969c15083c06db634a77358a8d9d'
+# Who said what: 3D-Speaker CAM++ voice embeddings (sherpa-onnx), 28 MB.
+$DIAR_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx'
+$DIAR_SHA = '53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b'
+
 
 $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
 
@@ -80,7 +91,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $pyDir 'Lib\site-packages\pip'))) {
 }
 & $pyExe -m pip install --no-warn-script-location --only-binary=:all: @PIP_PKGS
 if ($LASTEXITCODE -ne 0) { Fail 'pip install' }
-& $pyExe -c 'import faster_whisper, ctranslate2, av; print(faster_whisper.__version__, ctranslate2.__version__, av.__version__)'
+& $pyExe -c 'import faster_whisper, ctranslate2, av, sherpa_onnx; print(faster_whisper.__version__, ctranslate2.__version__, av.__version__, sherpa_onnx.__version__)'
 if ($LASTEXITCODE -ne 0) { Fail 'import test' }
 # pip is not needed on the far side; drop its caches to keep the bundle small
 Get-ChildItem -LiteralPath $pyDir -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
@@ -111,15 +122,67 @@ if ((Sha256File (Join-Path $modelDir 'model.bin')) -ne $MODEL_BIN_SHA) {
   Fail 'model.bin hash mismatch (deleted; run again)'
 }
 
+# ---- 3b. speaker model ---------------------------------------------------------------
+Step 'Speaker model (CAM++, 28 MB)'
+$diarDir = Join-Path $bundle 'model-diar'
+New-Item -ItemType Directory -Force -Path $diarDir | Out-Null
+$diar = Join-Path $diarDir 'speaker.onnx'
+if (-not ((Test-Path -LiteralPath $diar) -and ((Sha256File $diar) -eq $DIAR_SHA))) {
+  $dl = Join-Path $cache 'speaker.onnx'
+  if (-not ((Test-Path -LiteralPath $dl) -and ((Sha256File $dl) -eq $DIAR_SHA))) {
+    if (Test-Path -LiteralPath $dl) { Remove-Item -LiteralPath $dl -Force }
+    Download $DIAR_URL $dl
+  }
+  if ((Sha256File $dl) -ne $DIAR_SHA) { Remove-Item -LiteralPath $dl -Force; Fail 'speaker.onnx hash mismatch (deleted; run again)' }
+  Copy-Item -LiteralPath $dl -Destination $diar -Force
+}
+
+# ---- 3c. the desktop window (Electron) ------------------------------------------------
+Step "Desktop window (Electron $ELECTRON_VER, about 110 MB)"
+$ezip = Join-Path $cache "electron-v$ELECTRON_VER-win32-x64.zip"
+if (-not ((Test-Path -LiteralPath $ezip) -and ((Sha256File $ezip) -eq $ELECTRON_SHA))) {
+  if (Test-Path -LiteralPath $ezip) { Remove-Item -LiteralPath $ezip -Force }
+  Download $ELECTRON_URL $ezip
+  if ((Sha256File $ezip) -ne $ELECTRON_SHA) { Remove-Item -LiteralPath $ezip -Force; Fail 'Electron zip hash mismatch (deleted; run again)' }
+}
+$shellDir = Join-Path $bundle 'shell'
+# From scratch: same Electron bytes every build, so an update kit carries only our own changed files.
+if (Test-Path -LiteralPath $shellDir) { Remove-Item -LiteralPath $shellDir -Recurse -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($ezip, $shellDir)
+Rename-Item -LiteralPath (Join-Path $shellDir 'electron.exe') -NewName 'HebrewWhisper.exe'
+$defApp = Join-Path $shellDir 'resources\default_app.asar'
+if (Test-Path -LiteralPath $defApp) { Remove-Item -LiteralPath $defApp -Force }
+$shellApp = Join-Path $shellDir 'resources\app'
+New-Item -ItemType Directory -Force -Path $shellApp | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $repo 'desktop') -File | ForEach-Object {
+  Copy-Item -LiteralPath $_.FullName -Destination $shellApp -Force
+}
+if (-not (Test-Path -LiteralPath (Join-Path $shellApp 'main.js'))) { Fail 'desktop\main.js missing' }
+
 # ---- 4. app ---------------------------------------------------------------------------
 Step 'App files'
 $appDir = Join-Path $bundle 'app'
 # From scratch: a file left from an older build (or a __pycache__ from a test run) must not ship.
 if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-foreach ($n in @('transcribe.py', 'server.py', 'ai.py', 'ai_prompts.py', 'ai_post.py', 'projects.py', 'appbase.py', 'window.py',
-                 'version.py', 'updates.py', 'apply_update.py', 'ui.html', 'ui.css', 'ui.js', 'icon.ico')) {
-  Copy-Item -LiteralPath (Join-Path $repo "app\$n") -Destination $appDir -Force
+# Everything under app\ (modules, ui\, icon...) except caches, tests and the launchers/texts that
+# go to the bundle's top folder.
+$srcApp = (Get-Item -LiteralPath (Join-Path $repo 'app')).FullName.TrimEnd('\') + '\'
+Get-ChildItem -LiteralPath $srcApp -Recurse -File | Where-Object {
+  $rel = $_.FullName.Substring($srcApp.Length)
+  $top = -not $rel.Contains('\')
+  -not ($rel -match '(^|\\)(__pycache__|tests?)\\') -and
+  -not ($_.Name -like 'test_*.py') -and -not ($_.Extension -in @('.pyc', '.pyo', '.log', '.tmp')) -and
+  -not ($top -and $_.Extension -in @('.bat', '.txt'))
+} | ForEach-Object {
+  $rel = $_.FullName.Substring($srcApp.Length)
+  $dst = Join-Path $appDir $rel
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+  Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+}
+foreach ($n in @('server.py', 'transcribe.py', 'apply_update.py', 'version.py', 'icon.ico')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $appDir $n))) { Fail "app\$n missing" }
 }
 Copy-Item -LiteralPath (Join-Path $repo 'tests\sample-he.mp3') -Destination $appDir -Force
 foreach ($n in @('HEBREW-WHISPER.bat', 'TRANSCRIBE.bat', 'SELFTEST.bat', 'HOW-TO-HE.txt')) {

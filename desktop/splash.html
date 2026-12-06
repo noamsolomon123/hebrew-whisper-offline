@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>תמלול עברית</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #16181c; color: #d8dbe0;
+    font: 15px "Segoe UI", Arial, sans-serif; user-select: none; }
+  .wrap { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; color: #f1f3f5; }
+  .bar { width: 220px; height: 3px; background: #2a2e35; border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; width: 35%; height: 100%; background: #4c8dff; border-radius: 2px;
+    animation: run 1.3s ease-in-out infinite; }
+  @keyframes run { from { transform: translateX(-120%); } to { transform: translateX(320%); } }
+  .muted { color: #8a919c; font-size: 13px; }
+  .err { display: none; max-width: 640px; text-align: center; }
+  .err pre { direction: ltr; text-align: left; background: #1e2127; border: 1px solid #2a2e35; border-radius: 6px;
+    padding: 10px; max-height: 180px; overflow: auto; font-size: 12px; color: #c3c8d0; white-space: pre-wrap;
+    user-select: text; scrollbar-width: none; }
+  button { background: #4c8dff; color: #fff; border: 0; border-radius: 6px; padding: 8px 22px;
+    font: inherit; cursor: pointer; }
+  button.link { background: transparent; color: #8ab4ff; padding: 4px 8px; }
+  body.error .run { display: none; }
+  body.error .err { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="run">
+    <div class="wrap" style="height:auto">
+      <h1>תמלול עברית</h1>
+      <div class="bar"><i></i></div>
+      <div class="muted">פותח…</div>
+    </div>
+  </div>
+  <div class="err">
+    <h1>המנוע של התוכנה נסגר</h1>
+    <p class="muted" id="what">משהו השתבש בהפעלה. אפשר לנסות שוב.</p>
+    <p><button id="retry">נסה שוב</button></p>
+    <p class="muted">פרטים ביומן: <span id="log" style="direction:ltr;unicode-bidi:embed"></span>
+      <button class="link" id="openlog">פתיחה</button></p>
+    <pre id="detail"></pre>
+  </div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search)
+  if (q.get('mode') === 'error') {
+    document.body.classList.add('error')
+    document.getElementById('log').textContent = q.get('log') || ''
+    const err = (q.get('err') || '').trim()
+    const pre = document.getElementById('detail')
+    if (err) pre.textContent = err; else pre.style.display = 'none'
+    if (q.get('code')) document.getElementById('what').textContent = 'משהו השתבש (קוד ' + q.get('code') + '). אפשר לנסות שוב.'
+    document.getElementById('retry').onclick = () => window.hwShell && window.hwShell.retry()
+    document.getElementById('openlog').onclick = () => window.hwShell && window.hwShell.openLog(q.get('log'))
+  }
+</script>
+</body>
+</html>
