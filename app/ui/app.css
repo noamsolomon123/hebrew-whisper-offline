@@ -278,3 +278,20 @@ input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, te
 .spin.sm { width: 12px; height: 12px; border-width: 2px; }
 .row.redo { margin-top: 8px; }
 .row.redo select { background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: var(--r); height: 26px; }
+/* AI engine dialog */
+.aopts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.aopt { display: flex !important; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 6px; cursor: pointer; color: var(--text) !important; font-size: 13px !important; }
+.aopt:has(input:checked) { border-color: var(--accent); background: rgba(58, 142, 230, .1); }
+.aopt input { margin-top: 3px; accent-color: var(--accent); }
+.aopt b { display: block; font-weight: 600; }
+.aopt small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.45; }
+.aform { display: flex; flex-direction: column; gap: 12px; }
+.aform .fld label { display: block; margin-bottom: 5px; }
+.aform .row { display: flex; gap: 6px; align-items: center; }
+.aform select { flex: 1; min-width: 0; height: 30px; }
+.amsg { font-size: 12px; margin-top: 6px; min-height: 16px; }
+.amsg.err { color: var(--err); }
+.amsg.ok { color: var(--ok); }
+.aform[hidden] { display: none; }
+.aopt input[type=radio] { appearance: none; width: 16px; height: 16px; flex: none; border: 2px solid var(--line2); border-radius: 50%; background: transparent; margin-top: 2px; }
+.aopt input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(var(--accent) 0 3.5px, transparent 4.5px); }
