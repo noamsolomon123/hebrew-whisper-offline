@@ -77,16 +77,16 @@ def _after_delete(pid):
     INDEX.remove_project(pid)
 
 
-R.hook("after_save", _after_save)
-R.hook("after_delete", _after_delete)
-threading.Thread(target=lambda: _safe(INDEX.sync), daemon=True).start()   # warm / rebuild at start
-
-
 def _safe(fn, *a):
     try:
         return fn(*a)
     except Exception:
         C.log("ai plugin: %s FAILED\n%s" % (getattr(fn, "__name__", "?"), traceback.format_exc()))
+
+
+R.hook("after_save", _after_save)
+R.hook("after_delete", _after_delete)
+threading.Thread(target=_safe, args=(INDEX.sync,), daemon=True).start()   # warm / rebuild at start
 
 
 # ---- prompts --------------------------------------------------------------------------------
