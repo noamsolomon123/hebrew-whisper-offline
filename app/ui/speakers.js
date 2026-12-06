@@ -1,7 +1,7 @@
 // "דוברים" tab: who speaks in this meeting (rename / assign a known voice) + the voice library.
 import { $, esc, ic, fmtTime, fmtWhen, toast, ask, promptBox } from "./util.js";
 import { api, isNA, shell } from "./api.js";
-import { S, on, emit, spkColor, spkName } from "./store.js";
+import { S, on, emit, spkColor, spkName, spkDot, avatar } from "./store.js";
 import { speakerMenu } from "./transcript.js";
 import { enrollRange } from "./textsel.js";
 import { hasRange } from "./edits.js";
@@ -26,7 +26,7 @@ function render() {
     h += ks.map(k => {
       const info = (j.speakers || {})[String(k)] || {};
       const score = info.voice && info.score != null ? `<span class="sc" title="ההתאמה לקול השמור">זוהה ${Math.round(info.score * 100)}%</span>` : "";
-      return `<div class="row"><i class="chip" style="background:${spkColor(k)}"></i><span class="nm">${esc(spkName(k))}</span>${score}
+      return `<div class="row">${spkDot(k)}<span class="nm">${esc(spkName(k))}</span>${score}
         <span class="sc" dir="ltr">${fmtTime(talk[k])}</span>
         <button class="tb icon" data-spk="${k}" title="שינוי שם / שיוך קול" aria-label="שינוי שם">${ic("edit")}</button></div>`;
     }).join("");
@@ -37,7 +37,7 @@ function render() {
   else if (V.err) h += `<div class="hint" style="color:var(--err)">הספרייה לא נטענה: ${esc(V.err)}</div>`;
   else if (S.voices == null) h += `<div class="hint">טוען…</div>`;
   else {
-    h += S.voices.length ? S.voices.map(v => `<div class="row"><span class="nm">${esc(v.name)}</span>
+    h += S.voices.length ? S.voices.map(v => `<div class="row">${avatar(v.id, v.name, "av sm")}<button class="nm linkish" data-person="${esc(v.id)}" title="דף האדם: כל הפגישות, תמונה, קול">${esc(v.name)}</button>
         <span class="sc">${v.samples === 1 ? "דוגמה אחת" : (v.samples || 0) + " דוגמאות"}${v.updated ? " · " + fmtWhen(v.updated) : ""}</span>
         <button class="tb icon" data-vren="${esc(v.id)}" title="שינוי שם" aria-label="שינוי שם">${ic("edit")}</button>
         <button class="tb icon" data-vdel="${esc(v.id)}" title="מחיקה" aria-label="מחיקה">${ic("trash")}</button></div>`).join("")
@@ -50,6 +50,7 @@ function render() {
 }
 pane.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.person) return emit("person", b.dataset.person);
   if (b.dataset.spk != null) { const r = b.getBoundingClientRect(); return speakerMenu(+b.dataset.spk, r.right, r.bottom + 4); }
   if (b.id === "vEnroll") return enrollRange(S.inPt, S.outPt);
   if (b.id === "vFile") {
@@ -73,5 +74,6 @@ pane.addEventListener("click", async e => {
 });
 on("job", render);
 on("speakers", render);
+on("people", render);
 on("range", () => { const b = $("#vEnroll"); if (b) b.disabled = !(S.job && S.job.state === "done" && hasRange()); });
 on("voices-changed", loadVoices);

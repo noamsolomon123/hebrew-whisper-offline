@@ -23,7 +23,7 @@ import traceback
 GET = {}
 POST = {}
 HOOKS = {"transcribe_kwargs": [], "after_transcribe": [], "after_save": [], "after_delete": []}
-PLUGINS = ("api_audio", "api_ai")
+PLUGINS = ("api_audio", "api_ai", "api_people")
 ctx = None   # SimpleNamespace from server.py: jobs, order, lock, log, OUT_DIR, project, touch, audio_of,
 #              todo, engine, gpu, status, save_project(name) -> pid
 

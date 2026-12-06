@@ -22,6 +22,19 @@ export function spkName(k, job = S.job) {
   const s = job && job.speakers && job.speakers[String(k)];
   return (s && s.name) || "דובר " + (k + 1);
 }
+/* ---- people photos (voice id -> photo version), filled by people.js ---- */
+export const photoOf = vid => vid && S.photos && S.photos[vid] ? `/api/people/photo?id=${encodeURIComponent(vid)}&v=${S.photos[vid]}` : "";
+const initials = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
+export function avatar(vid, name, cls = "av", color) {
+  const src = photoOf(vid), e = s => String(s).replace(/[&<>"]/g, c => "&#" + c.charCodeAt(0) + ";");
+  return src ? `<img class="${cls}" src="${src}" alt="">`
+    : `<span class="${cls} ini" style="background:${color || "#3a3a40"}">${e(initials(name))}</span>`;
+}
+/** speaker k of a job: its photo if the voice has one, else the color chip */
+export function spkDot(k, job = S.job) {
+  const s = job && job.speakers && job.speakers[String(k)];
+  return s && photoOf(s.voice) ? avatar(s.voice, s.name, "av sm") : `<i class="chip" style="background:${spkColor(k)}"></i>`;
+}
 export const selJob = () => S.jobs.find(j => j.id === S.sel) || null;
 export const duration = () => (S.job && S.job.duration) || (S.job && S.job.segments && S.job.segments.length ? S.job.segments[S.job.segments.length - 1][1] : 0);
 

@@ -130,8 +130,8 @@ def test_voices_add_cap_match():
     lib = voices.Library(os.path.join(TMP, "_voices"))
     va = lib.add("דני", _cloud(A, 30, rng))
     lib.add("רותי", _cloud(B, 30, rng))
-    for _ in range(5):
-        lib.add(" דני ", _cloud(A, 100, rng))       # same person (spaces ignored)
+    for _ in range(voices.MAX_SAMPLES // voices.PER_ADD + 2):
+        lib.add(" דני ", _cloud(A, 100, rng))       # same person (spaces ignored), past the cap
     v = lib.by_name("דני")
     assert v["id"] == va["id"] and v["samples"] == voices.MAX_SAMPLES, v
     assert len(lib.list()) == 2

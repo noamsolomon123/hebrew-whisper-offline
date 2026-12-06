@@ -241,3 +241,37 @@ input[type=text]:focus, input[type=search]:focus, textarea:focus { border-color:
 #gone, #updating { position: fixed; inset: 0; z-index: 90; background: rgba(22, 22, 23, .94); display: none; align-items: center; justify-content: center; text-align: center; }
 #gone > div, #updating > div { display: flex; flex-direction: column; gap: 6px; color: var(--muted); }
 #gone b, #updating b { color: var(--text); font-size: 16px; }
+
+/* people (voices with faces) */
+#lib.peoplemode #libBody, #lib:not(.peoplemode) #peopleBody,
+#tx:not(.personview) #personPage, #tx.personview #txBody, #tx.personview #txSummary, #tx.personview #txTools, #tx.personview #find, #tx.personview #selPop { display: none !important; }
+#tx.personview #viewSw button { background: transparent; color: var(--muted); }
+.av { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 14px; }
+.av.sm { width: 20px; height: 20px; font-size: 9px; }
+.av.xl { width: 128px; height: 128px; font-size: 42px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; padding: 6px 8px 12px; }
+.pcard { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; text-align: center; min-width: 0; }
+.pcard:hover { background: var(--panel2); }
+.pcard.sel { border-color: var(--accent); background: rgba(58, 142, 230, .1); }
+.pcard .av { width: 64px; height: 64px; font-size: 22px; }
+.pcard b { font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard span { color: var(--muted); font-size: 11px; }
+.linkish { border: 0; background: none; padding: 0; cursor: pointer; text-align: start; color: var(--text); }
+.linkish:hover { color: var(--accent); text-decoration: underline; }
+#personPage { padding: 22px 28px 120px; }
+.phead { display: flex; gap: 22px; align-items: center; margin-bottom: 18px; }
+.phead .ph-photo { position: relative; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; }
+.phead .ph-photo .cam { position: absolute; inset-inline-end: 2px; bottom: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--raise); border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; color: var(--text); }
+.phead h1 { margin: 0 0 4px; font-size: 24px; }
+.pstats { color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.pacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.vstr { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.vstr .meter { flex: none; width: 140px; }
+.mlist { display: flex; flex-direction: column; gap: 6px; }
+.mrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: transparent; cursor: pointer; text-align: start; }
+.mrow:hover { border-color: var(--accent); background: var(--panel2); }
+.mrow .q { grid-column: 1 / -1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow .m { color: var(--muted); font-size: 12px; }
+.who .spk .av.sm, .row .av.sm { margin: 0 1px; }
+#lib > .ph #btnImport span, #lib > .ph #btnRec span { display: none; }
+#lib > .ph #btnImport, #lib > .ph #btnRec { width: 26px; padding: 0; justify-content: center; }

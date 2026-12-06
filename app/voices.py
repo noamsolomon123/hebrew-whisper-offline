@@ -16,7 +16,7 @@ import uuid
 
 import numpy as np
 
-MAX_SAMPLES = 200    # prints kept per voice (newest)
+MAX_SAMPLES = 1000   # prints kept per voice (newest): ~12+ meetings of variety (rooms, mics, moods)
 PER_ADD = 80         # prints taken from one recording/passage, so one meeting cannot fill a voice
 THRESH = float(os.environ.get("HW_VOICE_THRESH", "0.65"))
 
@@ -59,6 +59,9 @@ class Library:
 
     def _npy(self, vid):
         return os.path.join(self.dir, "".join(c for c in vid if c.isalnum()) + ".npy")
+
+    def _photo(self, vid):
+        return os.path.join(self.dir, "".join(c for c in vid if c.isalnum()) + ".jpg")
 
     def prints(self, vid):
         try:
@@ -117,6 +120,9 @@ class Library:
             other = next((x for x in voices if x["name"] == name and x["id"] != vid), None)
             if other:   # renamed to an existing person: the two become one voice
                 E = self.prints(vid)
+                ph, ph2 = self._photo(vid), self._photo(other["id"])
+                if os.path.isfile(ph) and not os.path.isfile(ph2):
+                    os.replace(ph, ph2)   # keep the photo when the merged-into person has none
                 self.delete(vid)
                 return self.add(name, E) if E.size else self.get(other["id"])
             v["name"] = name
@@ -128,10 +134,11 @@ class Library:
         with self.lock:
             voices = [v for v in self._index() if v["id"] != vid]
             self._write(voices)
-            try:
-                os.remove(self._npy(vid))
-            except OSError:
-                pass
+            for p in (self._npy(vid), self._photo(vid)):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
     def centroids(self):
         out = {}

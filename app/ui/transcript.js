@@ -3,7 +3,7 @@
 // edited inline (double-click / Enter) and cut segments are greyed (or hidden).
 import { $, $$, esc, fmtTime, stem, toast, ic, menu, closeMenu, dialog, ask } from "./util.js";
 import { api, isNA } from "./api.js";
-import { S, on, emit, spkColor, spkName, cutShare, selJob, loadJob } from "./store.js";
+import { S, on, emit, spkColor, spkName, spkDot, cutShare, selJob, loadJob } from "./store.js";
 import { now, playing, ready } from "./player.js";
 
 const body = $("#txBody");
@@ -47,7 +47,7 @@ export function render(force) {
     const k = spk ? spk[i] : -1;
     let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30 && segs[e + 1][0] - segs[i][0] < 90) e++;
     html += `<div class="para" data-p="${n++}"><div class="who">` +
-      (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול"><i class="chip" style="background:${spkColor(k)}"></i><span>${esc(spkName(k, j))}</span></button>` : "") +
+      (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></button>` : "") +
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;
     for (let s = i; s <= e; s++) {
       const sw = T.segWords[s];

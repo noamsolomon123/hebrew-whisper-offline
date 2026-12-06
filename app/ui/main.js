@@ -17,6 +17,7 @@ const { startRec } = await import("./recorder.js");
 const chat = await import("./chat.js");
 await import("./summary.js");
 const speakers = await import("./speakers.js");
+await import("./people.js");
 const vocab = await import("./vocab.js");
 const updates = await import("./updates.js");
 await import("./keys.js");

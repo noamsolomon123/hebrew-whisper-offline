@@ -25,7 +25,8 @@
 <main id="work">
   <!-- RTL start (right): library -->
   <aside id="lib" class="panel" aria-label="ספרייה">
-    <div class="ph"><span>ספרייה</span><span class="grow"></span>
+    <div class="ph"><span class="seg-ctl" id="libSw" role="tablist">
+        <button data-lib="meet" role="tab">פגישות</button><button data-lib="people" role="tab">אנשים</button></span><span class="grow"></span>
       <button id="btnImport" class="tb" title="ייבוא קבצי שמע או וידאו"><i data-ic="upload"></i><span>ייבוא</span></button>
       <button id="btnRec" class="tb" title="הקלטה מהמיקרופון"><i data-ic="rec"></i><span>הקלטה</span></button>
     </div>
@@ -38,6 +39,7 @@
     <div class="searchbox"><i data-ic="search"></i>
       <input id="gq" type="search" placeholder="חיפוש בכל הפגישות" aria-label="חיפוש בכל הפגישות"></div>
     <div id="libBody" class="pb scroll"></div>
+    <div id="peopleBody" class="pb scroll"></div>
     <div class="pf">
       <button id="btnExportAll" class="tb" title="כל ההקלטות והסיכומים בקובץ Word אחד"><i data-ic="word"></i><span>ייצוא הכל</span></button>
       <button id="btnFolder" class="tb" title="פתיחת תיקיית התוצאות"><i data-ic="folder"></i><span>תיקייה</span></button>
@@ -77,6 +79,8 @@
     </div>
     <div id="txBody" class="pb scroll" tabindex="-1"></div>
     <div id="txSummary" class="tabpane"></div>
+    <div id="personPage" class="pb scroll"></div>
+    <input id="photoPick" type="file" hidden accept="image/*">
     <div id="selPop" class="selpop" hidden>
       <button id="selFix" class="tb"><i data-ic="edit"></i><span>תקן ולמד</span></button>
       <button id="selCut" class="tb" title="חיתוך הקטע (Delete)"><i data-ic="cut"></i><span>חיתוך</span></button>

@@ -16,6 +16,7 @@ import voices
 
 ctx = R.ctx
 SR = 16000
+LEARN_SCORE = 0.80   # auto-learn only from sure matches (match threshold is 0.65)
 _lib = []
 
 
@@ -97,6 +98,10 @@ def after_transcribe_speakers(job):
         job["_emb"] = emb   # underscore: in memory only (projects.KEEP leaves it out)
     job["speakers"] = {}
     _match_job(job)
+    for k, m in job["speakers"].items():   # sure matches feed the person's voice: it keeps learning
+        E = (job.get("_emb") or {}).get(int(k)) if k.lstrip("-").isdigit() else None
+        if m.get("voice") and (m.get("score") or 0) >= LEARN_SCORE and E is not None and len(E):
+            lib().add(m["name"], E)
     if job["speakers"]:
         ctx.log("voices recognised in %s: %s" % (job.get("name"), ", ".join(
             "%s=%s (%.2f)" % (k, v["name"], v["score"]) for k, v in sorted(job["speakers"].items()))))

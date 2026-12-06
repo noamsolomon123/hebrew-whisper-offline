@@ -40,10 +40,13 @@ showTab(PANES[localStorage.getItem("hw.tab")] ? localStorage.getItem("hw.tab") :
 // Center panel: "סיכום" (default) or "תמלול". Search hits and find switch to the transcript.
 export function setView(v) {
   $("#tx").classList.toggle("sumview", v === "sum");
+  $("#tx").classList.toggle("personview", v === "person");
+  if (v === "person") return emit("layout");   // the person page is not remembered: back to sum/tx on the next meeting
   for (const b of $$("#viewSw button")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); }
   localStorage.setItem("hw.view", v);
   emit("layout");
 }
 $("#viewSw").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
 on("view", setView);
+on("select", () => { if ($("#tx").classList.contains("personview")) setView(localStorage.getItem("hw.view") === "tx" ? "tx" : "sum"); });
 setView(localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");
