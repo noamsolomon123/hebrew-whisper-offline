@@ -3,7 +3,7 @@
 Hebrew speech-to-text for the offline A5000 PC. Model: `ivrit-ai/whisper-large-v3-ct2`
 (Whisper large-v3 fine-tuned on Hebrew) on faster-whisper / CTranslate2, CUDA float16,
 CPU int8 fallback. Fully self-contained: embeddable Python 3.12 + CUDA 12 libs (pip wheels) + model.
-Version: `app/version.py` (2.0.0). Design: `docs/superpowers/specs/2026-12-06-hebrew-whisper-v2-design.md`.
+Version: `app/version.py` (2.1.0). Design: `docs/superpowers/specs/2026-12-06-hebrew-whisper-v2-design.md`.
 
 ## The app (2.0)
 `C:\HebrewWhisper\shell\HebrewWhisper.exe` = Electron 44.3.0 (same as AutoPoint), code in `desktop\`
