@@ -36,8 +36,10 @@ export const isNA = e => e instanceof ApiError && e.status === 404;
 export const shell = window.hwShell || null;
 
 export async function saveUrl(url, name) {
-  if (shell && shell.saveFile) {
-    try { await shell.saveFile(name, new URL(url, location.href).href); return true; } catch (e) { return false; }
+  // blob: URLs live only in this page: the shell cannot fetch them, so they go through a normal
+  // download (the shell shows its save dialog for those too).
+  if (shell && shell.saveFile && !String(url).startsWith("blob:")) {
+    try { return !!(await shell.saveFile(name, new URL(url, location.href).href)); } catch (e) { return false; }
   }
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
