@@ -129,10 +129,12 @@ function onEngineExit(child, code) {
   if (code === EXIT_UPDATE) {
     // apply_update.py is installing and starts the new version itself: just go.
     quitting = true
+    port = null
     saveBounds()
     app.quit()
     return
   }
+  port = null   // the page may ask "leave with unsaved work?": the engine autosaved, do not ask
   showError(code)
 }
 
@@ -239,10 +241,13 @@ function makeWindow() {
   })
   // The page asks before leaving with unsaved work (beforeunload). Electron cancels silently: ask here.
   wc.on('will-prevent-unload', (e) => {
+    // Update installing / engine gone: the engine already autosaved, nothing to ask.
+    if (quitting || port == null || !isOurs(wc.getURL())) { e.preventDefault(); return }
     const r = dialog.showMessageBoxSync(win, {
-      type: 'question', buttons: ['סגירה', 'ביטול'], defaultId: 1, cancelId: 1, title: APP_NAME,
-      message: 'יש עבודה שעוד לא נשמרה.',
-      detail: 'היא נשמרת אוטומטית וחוזרת בפתיחה הבאה. לסגור?',
+      // (Windows' message box is left-to-right: no sentence-final punctuation, it lands on the wrong side)
+      type: 'question', buttons: ['לסגור', 'ביטול'], defaultId: 1, cancelId: 1, noLink: true, title: APP_NAME,
+      message: 'יש עבודה שעוד לא נשמרה',
+      detail: 'היא נשמרת אוטומטית וחוזרת בפתיחה הבאה',
     })
     if (r === 0) { leaving = true; e.preventDefault() }
   })
