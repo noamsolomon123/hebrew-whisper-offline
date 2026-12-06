@@ -35,6 +35,7 @@ import window  # noqa: E402
 import transcribe as engine  # noqa: E402
 import updates  # noqa: E402
 import api_registry as R  # noqa: E402
+import editor  # noqa: E402
 from version import VERSION  # noqa: E402
 
 PORT = int(os.environ.get("HW_PORT", "8765"))
@@ -150,7 +151,8 @@ def run_ai(job, edited):
         job["ai_msg"] = msg
 
     try:
-        segs = engine.labeled(job["segments"], job.get("spk"))   # "דובר 2: ..." helps the AI tell who does what
+        segs, spk = editor.keep_segments(job["segments"], job.get("spk"), job.get("cuts"))
+        segs = engine.labeled(segs, spk, job.get("speakers"))   # "דובר 2: ..." helps the AI tell who does what
         res = ai.organize(segs, job["name"], edited or None, say, log)
         job.update(ai=res, ai_state="done", ai_msg="", done_tasks=[])
         touch()
@@ -264,16 +266,22 @@ def export_blocks(title, snap):
             for kind, t in ai.as_blocks(j["ai"])[1:]:
                 b.append(("h2" if kind == "h" else kind, t))
             b.append(("h2", "תמלול"))
-        text = j.get("edited") or engine.plain_text(j.get("segments") or [], j.get("spk"))
+        text = j.get("edited") or kept_text(j)
         b += [("p", p) for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     return b
+
+
+def kept_text(job):
+    """Transcript text with speaker names, without the parts the user cut."""
+    segs, spk = editor.keep_segments(job.get("segments") or [], job.get("spk"), job.get("cuts"))
+    return engine.plain_text(segs, spk, job.get("speakers"))
 
 
 def public(job):
     keys = ("id", "name", "size", "state", "progress", "error", "duration", "seconds", "device", "out",
             "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks", "phase")
     d = {k: job.get(k) for k in keys}
-    d["text"] = engine.plain_text(job.get("segments", []), job.get("spk"))
+    d["text"] = kept_text(job)
     d["speakers"] = len(set(job["spk"])) if job.get("spk") else 0
     d["has_audio"] = bool(audio_of(job))
     d["created"] = job.get("created")
