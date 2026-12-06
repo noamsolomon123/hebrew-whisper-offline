@@ -754,7 +754,7 @@ def main():
         threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
     log("Hebrew Whisper %s on %s%s" % (VERSION, url, " (desktop shell)" if SHELL else ""))
     if os.environ.get("HW_NO_BROWSER") != "1":
-        window.ensure_shortcut(engine.ROOT)
+        threading.Thread(target=window.ensure_shortcut, args=(engine.ROOT,), daemon=True).start()
         proc = window.open_window(url)
         if proc:
             win["app"] = True
