@@ -61,7 +61,8 @@ export function renderChat() {
 function renderChips() {
   const box = $("#pchips");
   if (C.chatNA || C.promptsNA || !C.prompts) { box.innerHTML = ""; return; }
-  box.innerHTML = C.prompts.map((p, i) => `<button class="pchip" data-pr="${i}" title="${esc(p.text)}">${esc(p.title)}</button>`).join("") +
+  const ready = !C.pending && (C.scope === "all" || (S.job && S.job.state === "done"));
+  box.innerHTML = C.prompts.map((p, i) => `<button class="pchip" data-pr="${i}" title="${esc(p.text)}"${ready ? "" : " disabled"}>${esc(p.title)}</button>`).join("") +
     `<button class="pchip mng" id="pManage" title="עריכת ההנחיות השמורות">עריכה…</button>`;
 }
 export async function loadPrompts() {

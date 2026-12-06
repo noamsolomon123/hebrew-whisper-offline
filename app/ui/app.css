@@ -159,6 +159,7 @@ input[type=text]:focus, input[type=search]:focus, textarea:focus { border-color:
 .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; }
 .pchip { font-size: 12px; border: 1px solid var(--line2); background: var(--panel2); border-radius: 12px; padding: 2px 10px; cursor: pointer; }
 .pchip:hover { border-color: var(--accent); }
+.pchip:disabled { opacity: .4; pointer-events: none; }
 .pchip.mng { color: var(--muted); border-style: dashed; }
 .composer { display: flex; gap: 6px; padding: 8px; align-items: flex-end; }
 .composer textarea { flex: 1; resize: none; height: 58px; line-height: 1.5; }
