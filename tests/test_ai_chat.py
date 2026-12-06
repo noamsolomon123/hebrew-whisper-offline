@@ -64,6 +64,10 @@ def test_retrieval():
     hist = [{"role": "user", "text": "מה עם הספק של המזגנים?"}, {"role": "assistant", "text": "יגיע ביום ראשון"}]
     msgs, _, _ = chat.build_messages([job], "ומי אחראי על זה?", hist, budget=20000)
     check("המזגנים יגיע" in msgs[0]["content"], "follow-up retrieval uses the previous question")
+    msgs, _, partial = chat.build_messages([job, JOB], "סכם כל הקלטה", [], budget=20000)
+    s = msgs[0]["content"]
+    check(partial and "=== ישיבת הנהלה ===" in s and "מיכל תשלח דוח" in s and "=== ארוכה ===" in s,
+          "two meetings: the short one whole next to a long one")
     whole = sum(len(t) for _, t in chat.lines_for(job))
     check(chat.ctx_for(whole) == chat.CTX_MAX, "ctx capped at CTX_MAX")
 

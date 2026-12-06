@@ -141,19 +141,36 @@ def build_messages(jobs, question, history=None, budget=None, scale=1.0):
     hist = history_msgs(history)
     hchars = sum(len(m["content"]) for m in hist)
     budget = budget or int(budget_chars(hchars + len(question)) * scale)
-    lines, head = [], []
+    head, per = [], []
     for j in jobs:
         name = os.path.splitext(j.get("name") or "")[0]
-        if len(jobs) > 1:
-            lines.append((0, "=== %s ===" % name))
-        lines += lines_for(j)
+        per.append((name, lines_for(j)))
         when = time.strftime("%d.%m.%Y", time.localtime(j["created"])) if j.get("created") else ""
         ppl = participants(j)
         head.append("ההקלטה: %s%s\nמשתתפים (לפי שמות הדוברים): %s" % (
             name, (" (%s)" % when) if when else "", ", ".join(ppl) if ppl else "לא זוהו דוברים"))
     # the recent questions help find the right parts for a follow-up ("ומה איתו?")
     query = question + " " + " ".join(t.get("text", "") for t in (history or [])[-2:] if t.get("role") == "user")
-    text, partial = pick_lines(lines, query, budget)
+    # several meetings: each gets a fair share (a short one whole, the rest split among the long ones)
+    sizes = [sum(len(t) + 1 for _, t in ls) for _, ls in per]
+    shares, left, open_ = [0] * len(per), budget, list(range(len(per)))
+    while open_:
+        fair = left // len(open_)
+        small = [i for i in open_ if sizes[i] <= fair]
+        if not small:
+            for i in open_:
+                shares[i] = fair
+            break
+        for i in small:
+            shares[i] = sizes[i]
+            left -= sizes[i]
+            open_.remove(i)
+    parts, partial = [], False
+    for (name, ls), share in zip(per, shares):
+        t, cut = pick_lines(ls, query, share)
+        partial = partial or cut
+        parts.append(("=== %s ===\n" % name if len(per) > 1 else "") + t)
+    text = "\n\n".join(p for p in parts if p.strip())
     if not text.strip():
         raise ValueError("empty transcript")
     system = CHAT_SYSTEM + "\n" + "\n".join(head) + "\n" + (CHAT_PARTIAL_NOTE if partial else "") + \
