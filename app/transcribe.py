@@ -280,9 +280,15 @@ PARA_MAX_CHARS = 700   # ...and so does a long run of speech, at the end of a se
 PARA_HARD_CHARS = 1400  # never longer than this, sentence end or not
 
 
-def paragraphs(segs, spk=None):
+def spk_name(k, names=None):
+    """"דובר N", or the name the user gave (names = job["speakers"]: {"<k>": {"name": ...}})."""
+    e = (names or {}).get(str(k)) or {}
+    return e.get("name") or SPK_HE % (k + 1)
+
+
+def paragraphs(segs, spk=None, names=None):
     """Text in paragraphs. With speakers: a new paragraph at every change of speaker, each
-    starting "דובר N: "."""
+    starting "דובר N: " (or the speaker's name)."""
     out, cur, last_end, who = [], [], None, None
     if spk and len(spk) != len(segs):
         spk = None   # labels from another version of the text: leave them out
@@ -295,7 +301,7 @@ def paragraphs(segs, spk=None):
         if spk and s != who:
             if cur:
                 out.append(" ".join(cur))
-            cur, who = [(SPK_HE % (s + 1)) + ":"], s
+            cur, who = [spk_name(s, names) + ":"], s
         elif cur:
             size = sum(len(x) + 1 for x in cur)
             gap = a - last_end
@@ -312,15 +318,15 @@ def paragraphs(segs, spk=None):
     return out
 
 
-def plain_text(segs, spk=None):
-    return "\n\n".join(paragraphs(segs, spk))
+def plain_text(segs, spk=None, names=None):
+    return "\n\n".join(paragraphs(segs, spk, names))
 
 
-def labeled(segs, spk):
+def labeled(segs, spk, names=None):
     """The segments with "דובר N: " in front of each one's text (for the AI)."""
     if not spk or len(spk) != len(segs):
         return [tuple(s[:3]) for s in segs]
-    return [(s[0], s[1], (SPK_HE % (k + 1)) + ": " + s[2]) for s, k in zip(segs, spk)]
+    return [(s[0], s[1], spk_name(k, names) + ": " + s[2]) for s, k in zip(segs, spk)]
 
 
 def _xml(s):

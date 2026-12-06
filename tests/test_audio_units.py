@@ -109,6 +109,15 @@ def test_export_and_peaks():
     assert editor.peaks(src, 100, os.path.join(TMP, "_peaks")) == pk    # from the cache
 
 
+def test_text_with_names():
+    import transcribe
+    segs = [[0, 1, "שלום"], [1, 2, "היי"], [2, 3, "מה נשמע"]]
+    names = {"0": {"name": "דנה", "voice": "x", "score": 0.9}}
+    assert transcribe.plain_text(segs, [0, 1, 1], names) == "דנה: שלום\n\nדובר 2: היי מה נשמע"
+    assert transcribe.labeled(segs, [0, 1, 1], names)[0][2] == "דנה: שלום"
+    assert transcribe.plain_text(segs, [0, 1, 1]).startswith("דובר 1: שלום")
+
+
 # ---------------------------------------------------------------- voices
 
 def _cloud(center, n, rng, spread=0.35):

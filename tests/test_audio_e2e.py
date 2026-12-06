@@ -35,6 +35,7 @@ results = []
 
 
 def check(name, ok, info=""):
+    ok = bool(ok)
     results.append(ok)
     print("%s  %s  %s" % ("PASS" if ok else "FAIL", name, info), flush=True)
 
@@ -195,6 +196,12 @@ def run(tmp, out):
     check("learned fix applied on the next transcript", "תיקוןבדיקה" in txt2 and target not in txt2.split(),
           "'%s' -> found %d times" % (target, txt2.count("תיקוןבדיקה")))
 
+    # one voice in a recording (no speaker numbers): naming it still shows the name
+    st, d = req("POST", "/api/speaker", {"job": s2["id"], "spk": 0, "name": "קריין", "learn": True})
+    _, js = req("GET", "/api/job?id=" + s2["id"])
+    check("single-voice recording named", st == 200 and js["spk"] == [0] * len(js["segments"]) and
+          js["speakers"]["0"]["name"] == "קריין" and js["speakers"]["0"]["voice"], str(js["speakers"]))
+
     # editor: peaks, cuts, export
     st, pk = req("GET", "/api/peaks?id=%s&n=500" % j1["id"])
     dur = len(a1) / SR
@@ -233,7 +240,7 @@ def run(tmp, out):
     st, d = req("POST", "/api/speaker", {"job": j1["id"], "spk": kb, "name": "יוסי", "learn": True})
     _, vl = req("GET", "/api/voices")
     check("learn after reopen", st == 200 and d["speakers"][str(kb)]["voice"] and
-          sorted(x["name"] for x in vl["voices"]) == sorted(["דנה", "יוסי"]), str(vl))
+          sorted(x["name"] for x in vl["voices"]) == sorted(["דנה", "יוסי", "קריין"]), str(vl))
 
 
 if __name__ == "__main__":

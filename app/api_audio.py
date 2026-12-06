@@ -191,6 +191,8 @@ def set_speaker(h, q, body):
                 v = lib().add(name, E)
                 entry["voice"] = v["id"]
         sp[str(k)] = entry
+        if k == 0 and not job.get("spk") and job.get("segments"):
+            job["spk"] = [0] * len(job["segments"])   # one voice in the recording: show the name
     job["speakers"] = sp
     ctx.touch()
     if name and b.get("learn", True):
