@@ -172,11 +172,11 @@ def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False):
         return run(path, "cpu", on_progress, **kw)
 
 
-def find_speakers(segs, on_progress=None):
+def find_speakers(segs, on_progress=None, num=None, known=None):
     """Speaker number per segment (0, 1, ...) for the audio transcribed last, or None when one
     voice was heard (or speaker detection is not installed). Never fails the transcript."""
     audio, state["audio"] = state.get("audio"), None
-    state["emb"] = None
+    state["emb"] = state["known_of"] = None
     if audio is None or not segs:
         return None
     try:
@@ -185,8 +185,9 @@ def find_speakers(segs, on_progress=None):
             print("  speakers: not installed (model-diar\\speaker.onnx / sherpa-onnx)")
             return None
         t0 = time.time()
-        spk = diarize.assign(segs, diarize.diarize(audio, on_progress))
-        state["emb"] = diarize.last.get("emb")   # voice prints per speaker, for the voice library
+        turns, emb, known_of = diarize.run(audio, on_progress, num=num, known=known)
+        spk = diarize.assign(segs, turns)
+        state["emb"], state["known_of"] = emb, known_of   # voice prints per speaker, for the voice library
         print("  speakers: %d (%.0fs)" % (diarize.count(spk), time.time() - t0))
         return spk
     except Exception as e:

@@ -16,6 +16,7 @@ import uuid
 
 import numpy as np
 
+SESSION_MIN = 8      # a recording/passage with this many prints gets its own centroid (its mic/room)
 MAX_SAMPLES = 1000   # prints kept per voice (newest): ~12+ meetings of variety (rooms, mics, moods)
 PER_ADD = 80         # prints taken from one recording/passage, so one meeting cannot fill a voice
 THRESH = float(os.environ.get("HW_VOICE_THRESH", "0.65"))
@@ -63,6 +64,19 @@ class Library:
     def _photo(self, vid):
         return os.path.join(self.dir, "".join(c for c in vid if c.isalnum()) + ".jpg")
 
+    def _ses(self, vid):
+        return self._npy(vid)[:-4] + ".ses.npy"
+
+    def sessions(self, vid, n):
+        """Which add() each print came from (older libraries: all one session)."""
+        try:
+            s = np.load(self._ses(vid))
+            if len(s) == n:
+                return s
+        except (OSError, ValueError):
+            pass
+        return np.zeros(n, np.int32)
+
     def prints(self, vid):
         try:
             return np.load(self._npy(vid))
@@ -98,13 +112,16 @@ class Library:
                 voices.append(v)
             if len(E):
                 old = self.prints(v["id"])
-                allp = np.concatenate([old, E]) if old.size and old.shape[1] == E.shape[1] else E
-                allp = allp[-MAX_SAMPLES:]
+                same = old.size and old.shape[1] == E.shape[1]
+                oses = self.sessions(v["id"], len(old)) if same else np.zeros(0, np.int32)
+                allp = np.concatenate([old, E]) if same else E
+                ses = np.concatenate([oses, np.full(len(E), (oses.max() + 1) if len(oses) else 0, np.int32)])
+                allp, ses = allp[-MAX_SAMPLES:], ses[-MAX_SAMPLES:]
                 os.makedirs(self.dir, exist_ok=True)
-                tmp = self._npy(v["id"]) + ".tmp"
-                with open(tmp, "wb") as f:   # whole file or nothing: a crash never leaves half a voice
-                    np.save(f, allp.astype(np.float32))
-                os.replace(tmp, self._npy(v["id"]))
+                for path, arr in ((self._ses(v["id"]), ses), (self._npy(v["id"]), allp.astype(np.float32))):
+                    with open(path + ".tmp", "wb") as f:   # whole file or nothing: never half a voice
+                        np.save(f, arr)
+                    os.replace(path + ".tmp", path)
                 v["samples"] = int(len(allp))
             v["updated"] = time.time()
             self._write(voices)
@@ -134,13 +151,13 @@ class Library:
         with self.lock:
             voices = [v for v in self._index() if v["id"] != vid]
             self._write(voices)
-            for p in (self._npy(vid), self._photo(vid)):
+            for p in (self._npy(vid), self._ses(vid), self._photo(vid)):
                 try:
                     os.remove(p)
                 except OSError:
                     pass
 
-    def centroids(self):
+    def centroids(self, multi=False):
         out = {}
         for v in self.list():
             p = self._npy(v["id"])
@@ -153,24 +170,35 @@ class Library:
                 E = self.prints(v["id"])
                 if not E.size:
                     continue
-                c = self._cent[v["id"]] = (mt, centroid(E))
+                ses = self.sessions(v["id"], len(E))
+                parts = [centroid(E[ses == k]) for k in np.unique(ses) if (ses == k).sum() >= SESSION_MIN]
+                c = self._cent[v["id"]] = (mt, centroid(E), parts)
             out[v["id"]] = (v["name"], c[1])
+            if multi:
+                out[v["id"]] = (v["name"], c[1], c[2])
         return out
+
+    def score(self, c, entry):
+        """Similarity of a speaker (centroid c) to a person: the best of the overall centroid and
+        each recording's own centroid, so a voice heard on several mics/rooms matches on all."""
+        cs = [entry[1]] + list(entry[2] if len(entry) > 2 else [])
+        return max(float(c @ x) for x in cs if x.shape == c.shape) if any(x.shape == c.shape for x in cs) else -1.0
 
     def match(self, clusters, thresh=None):
         """clusters {spk: (n, dim) prints} -> {spk: {"name", "voice", "score"}} for the speakers
         recognised; each voice goes to at most one speaker (best score first)."""
         th = THRESH if thresh is None else thresh
-        cents = self.centroids()
+        cents = self.centroids(multi=True)
         pairs = []
         for k, E in (clusters or {}).items():
             E = np.asarray(E, np.float32)
             if not E.size:
                 continue
             c = centroid(E)
-            for vid, (name, vc) in cents.items():
-                if vc.shape == c.shape:
-                    pairs.append((float(c @ vc), k, vid, name))
+            for vid, entry in cents.items():
+                s = self.score(c, entry)
+                if s > -1:
+                    pairs.append((s, k, vid, entry[0]))
         pairs.sort(reverse=True)
         out, used = {}, set()
         for s, k, vid, name in pairs:

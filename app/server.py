@@ -231,7 +231,10 @@ def transcribe_job(job):
         segs, dur = engine.transcribe(job["path"], progress, **kw)
         job["segments"] = [[a, z, t] for a, z, t in segs]
         job.update(phase="speakers", progress=100.0)
-        job["spk"] = engine.find_speakers(segs)
+        dkw = {}
+        for extra in R.run_hooks("diarize_kwargs", job):
+            dkw.update(extra or {})
+        job["spk"] = engine.find_speakers(segs, **dkw)
         if engine.state.get("words") is not None:
             job["words"] = engine.state.pop("words")
         R.run_hooks("after_transcribe", job)
@@ -478,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
             if not job:
                 return self.send(404, {"error": "not found"})
             d = public(job)
-            for k in ("segments", "spk", "words", "speakers", "cuts", "chat"):
+            for k in ("segments", "spk", "words", "speakers", "cuts", "chat", "num_spk"):
                 d[k] = job.get(k)
             return self.send(200, d)
         if u.path in R.GET:

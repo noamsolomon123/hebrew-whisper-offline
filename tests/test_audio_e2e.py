@@ -175,6 +175,16 @@ def run(tmp, out):
           "speakers %s, A=spk %s, C=spk %s" % (sp2, ka2, kc2))
     check("meeting 2: C not named", str(kc2) not in sp2 or kc2 == ka2)
 
+    # redo the speakers: how many took part + saved people come back by themselves
+    st, d = req("POST", "/api/speakers/redo", {"job": j2["id"], "num": 2})
+    k2 = len(set(d.get("spk") or [])) if st == 200 else 0
+    named = [e.get("name") for e in (d.get("speakers") or {}).values()]
+    check("redo num=2 -> 2 speakers, דנה kept", st == 200 and k2 == 2 and "דנה" in named, "%s %s %s" % (st, k2, named))
+    st, d = req("POST", "/api/speakers/redo", {"job": j2["id"], "num": 1})
+    check("redo num=1 -> one speaker", st == 200 and len(set(d.get("spk") or [0])) == 1, "%s %s" % (st, d.get("spk") and set(d["spk"])))
+    st, d = req("POST", "/api/speakers/redo", {"job": j2["id"], "num": 0})
+    check("redo auto", st == 200 and len(set(d.get("spk") or [])) == 2, "%s" % st)
+
     # fixes: correct a word in the sample, it is learned and applied to the next transcript
     s1 = wait_done(upload(SAMPLE, "sample1.mp3"))
     seg = next(i for i, x in enumerate(s1["segments"]) if len(x[2].split()) >= 3)

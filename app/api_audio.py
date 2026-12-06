@@ -92,19 +92,81 @@ def _match_job(job, only_missing=False):
         job["spk"] = [0] * len(job["segments"])   # one known voice: show its name too
 
 
+def _known():
+    """Saved people for diarization: [(voice id, centroid)], overall + one per recording condition."""
+    out = []
+    for vid, (_, c, parts) in lib().centroids(multi=True).items():
+        out += [(vid, x) for x in [c] + list(parts)]
+    return out
+
+
+def diarize_kwargs(job):
+    return {"known": _known(), "num": job.get("num_spk") or None}
+
+
+def _apply_known(job, known_of):
+    """Speakers that grew from a saved person's windows but missed the cluster match keep that person."""
+    sp, used = job.get("speakers") or {}, {e.get("voice") for e in (job.get("speakers") or {}).values()}
+    for k, vid in (known_of or {}).items():
+        v = lib().get(vid)
+        if str(k) in sp or vid in used or not v:
+            continue
+        E = (job.get("_emb") or {}).get(k)
+        cent = lib().centroids(multi=True).get(vid)
+        score = round(lib().score(voices.centroid(E), cent), 3) if E is not None and len(E) and cent else None
+        sp[str(k)] = {"name": v["name"], "voice": vid, "score": score}
+        used.add(vid)
+    job["speakers"] = sp
+
+
 def after_transcribe_speakers(job):
     emb = ctx.engine.state.pop("emb", None)
+    known_of = ctx.engine.state.pop("known_of", None)
     if emb:
         job["_emb"] = emb   # underscore: in memory only (projects.KEEP leaves it out)
     job["speakers"] = {}
     _match_job(job)
+    _apply_known(job, known_of)
     for k, m in job["speakers"].items():   # sure matches feed the person's voice: it keeps learning
         E = (job.get("_emb") or {}).get(int(k)) if k.lstrip("-").isdigit() else None
         if m.get("voice") and (m.get("score") or 0) >= LEARN_SCORE and E is not None and len(E):
             lib().add(m["name"], E)
     if job["speakers"]:
         ctx.log("voices recognised in %s: %s" % (job.get("name"), ", ".join(
-            "%s=%s (%.2f)" % (k, v["name"], v["score"]) for k, v in sorted(job["speakers"].items()))))
+            "%s=%s (%.2f)" % (k, v["name"], v.get("score") or 0) for k, v in sorted(job["speakers"].items()))))
+
+
+@R.post("/api/speakers/redo")
+def redo_speakers(h, q, body):
+    """Separate the speakers again (no new transcript): with how many took part, if given, and
+    the saved people. Names typed by hand are lost (speaker numbers change); saved people come back."""
+    b = _body(body)
+    job = _job(b)
+    if not job or job.get("state") != "done" or not job.get("segments"):
+        return _err(h, 404, "not found")
+    if not diarize.available():
+        return _err(h, 503, "זיהוי דוברים לא מותקן")
+    p = ctx.audio_of(job)
+    if not p:
+        return _err(h, 404, "no audio")
+    try:
+        num = int(b.get("num") or 0)
+    except (TypeError, ValueError):
+        return _err(h, 400, "num")
+    num = min(max(num, 0), 12) or None
+    turns, emb, known_of = diarize.run(editor.decode(p), num=num, known=_known())
+    segs = job["segments"]
+    spk = diarize.assign(segs, turns)
+    with ctx.lock:
+        job.update(spk=spk, num_spk=num, speakers={})
+        job["_emb"] = emb
+        _match_job(job)
+        _apply_known(job, known_of)
+        if job["speakers"] and not spk:
+            job["spk"] = [0] * len(segs)
+    ctx.touch()
+    ctx.log("speakers redone for %s: num=%s -> %d speakers" % (job.get("name"), num, diarize.count(spk)))
+    return h.send(200, {"spk": job["spk"], "speakers": job["speakers"]})
 
 
 @R.get("/api/voices")
@@ -402,5 +464,6 @@ def import_path(h, q, body):
 
 
 R.hook("transcribe_kwargs", transcribe_kwargs)
+R.hook("diarize_kwargs", diarize_kwargs)
 R.hook("after_transcribe", after_transcribe_speakers)
 R.hook("after_transcribe", after_transcribe_fixes)

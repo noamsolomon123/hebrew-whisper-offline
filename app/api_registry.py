@@ -12,6 +12,7 @@
 #
 # Hooks (called by server.py, every exception is logged and swallowed - a hook never breaks a job):
 #   transcribe_kwargs(job) -> dict   extra kwargs for transcribe.transcribe (prompt/hotwords/words)
+#   diarize_kwargs(job) -> dict      extra kwargs for transcribe.find_speakers (num, known)
 #   after_transcribe(job)            job has segments/spk/words; may edit them (speaker names, fixes)
 #   after_save(pid, name, jobs)      a project was saved (jobs = list of job dicts)
 #   after_delete(pid)                a project was deleted
@@ -22,7 +23,7 @@ import traceback
 
 GET = {}
 POST = {}
-HOOKS = {"transcribe_kwargs": [], "after_transcribe": [], "after_save": [], "after_delete": []}
+HOOKS = {"transcribe_kwargs": [], "diarize_kwargs": [], "after_transcribe": [], "after_save": [], "after_delete": []}
 PLUGINS = ("api_audio", "api_ai", "api_people")
 ctx = None   # SimpleNamespace from server.py: jobs, order, lock, log, OUT_DIR, project, touch, audio_of,
 #              todo, engine, gpu, status, save_project(name) -> pid

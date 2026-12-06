@@ -1,7 +1,7 @@
 // "דוברים" tab: who speaks in this meeting (rename / assign a known voice) + the voice library.
 import { $, esc, ic, fmtTime, fmtWhen, toast, ask, promptBox } from "./util.js";
 import { api, isNA, shell } from "./api.js";
-import { S, on, emit, spkColor, spkName, spkDot, avatar } from "./store.js";
+import { S, on, emit, spkColor, spkName, spkDot, avatar, loadJob } from "./store.js";
 import { speakerMenu } from "./transcript.js";
 import { enrollRange } from "./textsel.js";
 import { hasRange } from "./edits.js";
@@ -32,6 +32,13 @@ function render() {
     }).join("");
     h += `<div class="hint">לחיצה על שם בתמלול עושה אותו דבר. שם שנשמר עם "ללמוד" מזוהה אוטומטית בפגישות הבאות.</div>`;
   }
+  if (j && j.state === "done" && j.has_audio !== false) {
+    const n = j.num_spk || 0;
+    h += `<div class="row redo"><span>משתתפים:</span><select id="numSpk" aria-label="כמה השתתפו">
+        <option value="0"${n ? "" : " selected"}>אוטומטי</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}"${n === k ? " selected" : ""}>${k}</option>`).join("")}</select>
+      <button class="tb solid" id="redoSpk" ${V.busy ? "disabled" : ""} title="הפרדה מחדש של הדוברים (בלי תמלול מחדש), לפי מספר המשתתפים והאנשים השמורים">${V.busy ? '<span class="spin sm"></span>' : ic("update")}<span>${V.busy ? "מפריד…" : "הפרדה מחדש"}</span></button></div>
+      <div class="hint">דובר אחד פוצל לשניים, או ששניים התאחדו? בוחרים כמה השתתפו ולוחצים "הפרדה מחדש".</div>`;
+  }
   h += `</div><div class="box"><h4>${ic("user")}ספריית קולות</h4>`;
   if (V.na) h += `<div class="na" style="padding:8px 0"><b>לא זמין</b>ספריית הקולות עוד לא קיימת בגרסה הזאת של המנוע.</div>`;
   else if (V.err) h += `<div class="hint" style="color:var(--err)">הספרייה לא נטענה: ${esc(V.err)}</div>`;
@@ -53,6 +60,7 @@ pane.addEventListener("click", async e => {
   if (b.dataset.person) return emit("person", b.dataset.person);
   if (b.dataset.spk != null) { const r = b.getBoundingClientRect(); return speakerMenu(+b.dataset.spk, r.right, r.bottom + 4); }
   if (b.id === "vEnroll") return enrollRange(S.inPt, S.outPt);
+  if (b.id === "redoSpk") return redo();
   if (b.id === "vFile") {
     const paths = (await shell.openFiles().catch(() => null)) || [];
     if (!paths.length) return;
@@ -72,6 +80,23 @@ pane.addEventListener("click", async e => {
     { label: "מחיקה", cls: "solid danger", fn: async () => { try { await api.post("/api/voices/delete", { id: v.id }); loadVoices(); } catch (err) { toast("המחיקה נכשלה", true); } } },
     { label: "ביטול" }]);
 });
+async function redo() {
+  const j = S.job; if (!j || V.busy) return;
+  const num = +$("#numSpk").value;
+  const hand = Object.values(j.speakers || {}).filter(e => e.name && !e.voice).map(e => e.name);
+  const go = async () => {
+    V.busy = true; render();
+    try {
+      const d = await api.post("/api/speakers/redo", { job: j.id, num });
+      const k = new Set((d.spk || []).filter(x => x >= 0)).size || 1;
+      toast(`הדוברים הופרדו מחדש: ${k === 1 ? "דובר אחד" : k + " דוברים"}`);
+    } catch (e) { toast(isNA(e) ? "הפרדה מחדש עוד לא זמינה בגרסה הזאת של המנוע" : "ההפרדה נכשלה: " + e.message, true); }
+    V.busy = false; await loadJob(true); render(); emit("speakers");
+  };
+  if (!hand.length) return go();
+  ask("להפריד מחדש?", `השמות ${hand.join(", ")} לא שמורים באנשים, ולכן יימחקו. אנשים שמורים יזוהו שוב לבד.`, [
+    { label: "הפרדה מחדש", cls: "solid", fn: go }, { label: "ביטול" }]);
+}
 on("job", render);
 on("speakers", render);
 on("people", render);

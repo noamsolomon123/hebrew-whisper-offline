@@ -10,6 +10,7 @@
 # the transcript is still made.
 
 import os
+import threading
 
 import numpy as np
 
@@ -22,6 +23,12 @@ THRESH = float(os.environ.get("HW_DIAR_THRESH", "0.65"))   # cosine distance tha
 MIN_SHARE = 0.04     # a "speaker" with less of the talk than this (and < MIN_SEC) is noise
 MIN_SEC = 6.0
 MAX_WINS = 2500
+# Library-guided: a window this close to a saved person (and clearly closer than to anyone else
+# saved) starts out as that person; clustering then grows those groups instead of guessing.
+GUIDE_T = float(os.environ.get("HW_GUIDE_T", "0.55"))
+GUIDE_MARGIN = 0.12
+KEEP_KNOWN_SEC = 2.0   # a saved person who said only a sentence still keeps their own label
+_lock = threading.Lock()   # one diarization at a time (shared extractor + `last`)
 
 _ex = []
 last = {}   # the last diarize(): {"emb": {speaker: (n, dim) voice prints}} for the voice library
@@ -77,35 +84,72 @@ def _embed(audio, wins, progress=None):
     return E
 
 
-def _cluster(E, thresh):
-    """Average linkage on cosine similarity (Lance-Williams update), stops at 1 - thresh."""
+def _cluster(E, thresh, num=None, pin=None, dur=None):
+    """Average linkage on cosine similarity (Lance-Williams update), stops at 1 - thresh.
+    num (how many took part): merge on to the last point where `num` clusters still hold real
+    talk (>= MIN_SEC / MIN_SHARE); stray bits are folded later. pin[i] = saved person of window i
+    or -1: pinned windows start as one group per person, and two people merge only last."""
     n = len(E)
-    S = E @ E.T
+    M = E @ E.T
+    dur = np.ones(n) if dur is None else np.asarray(dur, float)
+    pin = np.full(n, -1) if pin is None else np.asarray(pin)
+    people = sorted(set(int(p) for p in pin if p >= 0))
+    lab0 = np.array([people.index(p) if p >= 0 else len(people) + i for i, p in enumerate(pin)])
+    _, lab0 = np.unique(lab0, return_inverse=True)   # 0..m-1, people first
+    m = int(lab0.max()) + 1
+    A = np.zeros((n, m), np.float32)
+    A[np.arange(n), lab0] = 1
+    size = A.sum(0).astype(float)
+    S = (A.T @ M @ A) / np.outer(size, size)
     np.fill_diagonal(S, -np.inf)
-    size = np.ones(n)
-    alive = np.ones(n, bool)
-    lab = np.arange(n)
+    P = len(people)
+    if P > 1:
+        blk = S[:P, :P]
+        blk[~np.eye(P, dtype=bool)] = -9.0   # different saved people: last resort only
+    talk = np.bincount(lab0, weights=dur, minlength=m)
+    bigmin = min(MIN_SEC, MIN_SHARE * dur.sum()) if num else 0
+    big = int((talk >= bigmin).sum()) if num else 0
+    merges, best, most = [], 0, (-1, 0)   # num: merges[:best] is the answer
     stop = 1.0 - thresh
-    for _ in range(n - 1):
+    for _ in range(m - 1):
         k = int(np.argmax(S))
-        i, j = divmod(k, n)
-        if S[i, j] < stop:
+        i, j = divmod(k, m)
+        if not num and S[i, j] < stop:
+            break
+        if S[i, j] == -np.inf:
             break
         merged = (size[i] * S[i] + size[j] * S[j]) / (size[i] + size[j])
         S[i], S[:, i] = merged, merged
         S[i, i] = -np.inf
         S[j], S[:, j] = -np.inf, -np.inf
         size[i] += size[j]
-        alive[j] = False
+        if num:
+            was = int(talk[i] >= bigmin) + int(talk[j] >= bigmin)
+            talk[i] += talk[j]
+            big += int(talk[i] >= bigmin) - was
+        merges.append((i, j))
+        if num and big >= num:
+            best = len(merges)
+        if num and big >= most[0]:
+            most = (big, len(merges))   # fewer real voices than `num`: the most found
+    lab = np.arange(m)
+    if num and not best:
+        best = most[1]
+    for i, j in (merges[:best] if num else merges):
         lab[lab == j] = i
-    return lab
+    return lab[lab0]
 
 
-def _fold_small(E, lab, dur):
-    """Clusters with too little talk (a cough, a laugh, a door) join the nearest real speaker."""
+def _fold_small(E, lab, dur, num=None, keep=()):
+    """Clusters with too little talk (a cough, a laugh, a door) join the nearest real speaker.
+    With `num`: the num biggest stay. `keep`: clusters of saved people (stay if >= KEEP_KNOWN_SEC)."""
     total = dur.sum()
     talk = {c: dur[lab == c].sum() for c in set(lab)}
-    big = [c for c, t in talk.items() if t >= MIN_SEC or t >= MIN_SHARE * total]
+    if num:
+        big = sorted(talk, key=talk.get, reverse=True)[:num]
+    else:
+        big = [c for c, t in talk.items() if t >= MIN_SEC or t >= MIN_SHARE * total]
+    big += [c for c in keep if c in talk and c not in big and talk[c] >= KEEP_KNOWN_SEC and not num]
     if not big:
         big = [max(talk, key=talk.get)]
     C = {c: E[lab == c].mean(0) for c in big}
@@ -128,23 +172,58 @@ def _smooth(lab, wins):
     return out
 
 
-def diarize(audio, progress=None, thresh=None):
-    """-> [(start_sec, end_sec, speaker)], speakers numbered 0, 1, ... in order of first word."""
-    last.clear()
-    wins = _windows(audio)
-    if len(wins) < 2:
-        if wins:
-            last["emb"] = {0: _embed(audio, wins)}
-        return [(a / SR, z / SR, 0) for a, z in wins]
-    E = _embed(audio, wins, progress)
-    lab = _cluster(E, THRESH if thresh is None else thresh)
+def _pins(E, known):
+    """known [(voice id, unit centroid)] (a person may have several: one per recording condition)
+    -> (people [voice id], per window the index of the person it surely is, or -1)."""
+    known = [(v, c) for v, c in (known or []) if np.shape(c) == (E.shape[1],)]
+    if not known:
+        return [], None
+    people = sorted({v for v, _ in known})
+    C = np.stack([c for _, c in known]).astype(np.float32)
+    col = np.array([people.index(v) for v, _ in known])
+    S0 = E @ C.T
+    S = np.full((len(E), len(people)), -1.0, np.float32)
+    for p in range(len(people)):
+        S[:, p] = S0[:, col == p].max(1)
+    best = S.argmax(1)
+    top = S[np.arange(len(E)), best]
+    second = np.sort(S, 1)[:, -2] if len(people) > 1 else np.full(len(E), -1.0)
+    return people, np.where((top >= GUIDE_T) & (top - second >= GUIDE_MARGIN), best, -1)
+
+
+def run(audio, progress=None, thresh=None, num=None, known=None):
+    """-> (turns [(start_sec, end_sec, speaker)], {speaker: prints}, {speaker: voice id}).
+    num = how many took part (None = find out); known = saved people [(voice id, centroid)]."""
+    with _lock:
+        wins = _windows(audio)
+        if len(wins) < 2:
+            emb = {0: _embed(audio, wins)} if wins else {}
+            return [(a / SR, z / SR, 0) for a, z in wins], emb, {}
+        E = _embed(audio, wins, progress)
+    people, pin = _pins(E, known)
     dur = np.array([(z - a) / SR for a, z in wins])
-    lab = _smooth(_fold_small(E, lab, dur), wins)
+    lab = _cluster(E, THRESH if thresh is None else thresh, num, pin, dur)
+    who = {}   # cluster -> saved person, from the pinned windows inside it (majority)
+    if pin is not None:
+        for c in set(lab):
+            p = pin[(lab == c) & (pin >= 0)]
+            if len(p):
+                who[int(c)] = int(np.bincount(p).argmax())
+    lab = _smooth(_fold_small(E, lab, dur, num, keep=list(who)), wins)
     order = {}
     for c in lab:
         order.setdefault(int(c), len(order))
-    last["emb"] = {order[c]: E[lab == c] for c in order}
-    return [(a / SR, z / SR, order[int(c)]) for (a, z), c in zip(wins, lab)]
+    emb = {order[c]: E[lab == c] for c in order}
+    known_of = {order[c]: people[p] for c, p in who.items() if c in order}
+    return [(a / SR, z / SR, order[int(c)]) for (a, z), c in zip(wins, lab)], emb, known_of
+
+
+def diarize(audio, progress=None, thresh=None, num=None, known=None):
+    """-> [(start_sec, end_sec, speaker)], speakers numbered 0, 1, ... in order of first word."""
+    turns, emb, known_of = run(audio, progress, thresh, num, known)
+    last.clear()
+    last.update(emb=emb, known=known_of)
+    return turns
 
 
 def embed_ranges(audio, ranges, cap=200):
