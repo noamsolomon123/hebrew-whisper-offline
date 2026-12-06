@@ -164,36 +164,59 @@ def build_messages(jobs, question, history=None, budget=None):
 
 # ---- all meetings ---------------------------------------------------------------------------
 
-def gather(hits, get_job, max_sources=10, around=2, budget=None):
+def gather(hits, get_job, max_passages=12, around=2, budget=None):
     """hits: search hits (best first). get_job(pid, job id) -> job dict or None.
-    Returns (blocks text, sources) - each source one numbered passage with its neighbours."""
+    Returns (blocks text, sources). One numbered source per meeting, oldest meeting first, with
+    each matching passage and its neighbours ("…" between passages)."""
     budget = budget or budget_chars(4000)
-    blocks, sources, used, taken = [], [], 0, {}
+    best = max([h.get("words") or 1 for h in hits] or [1])
+    meets, order, used, n_pass = {}, [], 0, 0
     for h in hits:
-        if len(sources) >= max_sources:
+        if n_pass >= max_passages:
             break
+        if (h.get("words") or 1) < -(-best * 6 // 10):   # weak hit (few of the words): leave out
+            continue
         key = (h.get("pid"), h.get("job"))
-        if any(abs(h["start"] - s) < 45 for s in taken.get(key, [])):
-            continue                                   # same passage already in
-        job = get_job(h.get("pid"), h.get("job"))
-        rows = search.job_rows(job) if job else []
+        m = meets.get(key)
+        if m is None:
+            job = get_job(h.get("pid"), h.get("job"))
+            m = {"job": job, "rows": search.job_rows(job) if job else [], "idx": set(), "extra": [],
+                 "hit": h, "created": (job or {}).get("created") or 0}
+        rows = m["rows"]
         i = next((k for k, r in enumerate(rows) if abs(r[0] - h["start"]) < 0.01), None)
+        if i is not None and i in m["idx"]:
+            continue                                     # already inside a passage
         if i is None:
-            sel = [(h["start"], 0, h.get("spk_name") or "", h.get("snippet") or h.get("text") or "")]
+            add, extra = set(), [(h["start"], 0, h.get("spk_name") or "", h.get("snippet") or h.get("text") or "")]
         else:
-            sel = rows[max(0, i - around): i + around + 1]
-        n = len(sources) + 1
-        title = " / ".join(x for x in (h.get("project"), os.path.splitext(h.get("name") or "")[0]) if x)
-        when = ""
-        if job and job.get("created"):
-            when = " (%s)" % time.strftime("%d.%m.%Y", time.localtime(job["created"]))
-        body = "\n".join("[%s] %s%s" % (mmss(a), (who + ": ") if who else "", t) for a, _, who, t in sel)
-        block = "[מקור %d] פגישה: %s%s\n%s" % (n, title or "ללא שם", when, body)
-        if used + len(block) > budget:
+            add, extra = set(range(max(0, i - around), min(len(rows), i + around + 1))) - m["idx"], []
+        size = sum(len(rows[k][3]) + 20 for k in add) + sum(len(x[3]) + 20 for x in extra) + 80
+        if used + size > budget:
             break
-        used += len(block)
-        blocks.append(block)
-        taken.setdefault(key, []).append(h["start"])
+        used += size
+        n_pass += 1
+        m["idx"] |= add
+        m["extra"] += extra
+        if key not in meets:
+            meets[key] = m
+            order.append(key)
+    picked = sorted(order, key=lambda k: (meets[k]["created"], str(k[1])))   # how things changed over time
+    blocks, sources = [], []
+    for n, key in enumerate(picked, 1):
+        m = meets[key]
+        h = m["hit"]
+        title = " / ".join(x for x in (h.get("project"), os.path.splitext(h.get("name") or "")[0]) if x)
+        when = " (%s)" % time.strftime("%d.%m.%Y", time.localtime(m["created"])) if m["created"] else ""
+        lines, prev = [], None
+        for k in sorted(m["idx"]):
+            if prev is not None and k != prev + 1:
+                lines.append("…")
+            a, _, who, t = m["rows"][k]
+            lines.append("[%s] %s%s" % (mmss(a), (who + ": ") if who else "", t))
+            prev = k
+        for a, _, who, t in m["extra"]:
+            lines.append("[%s] %s%s" % (mmss(a), (who + ": ") if who else "", t))
+        blocks.append("[מקור %d] פגישה: %s%s\n%s" % (n, title or "ללא שם", when, "\n".join(lines)))
         sources.append({"n": n, "pid": h.get("pid"), "job": h.get("job"), "name": h.get("name"),
                         "project": h.get("project"), "start": h["start"]})
     return "\n\n".join(blocks), sources
@@ -202,14 +225,24 @@ def gather(hits, get_job, max_sources=10, around=2, budget=None):
 def build_all_messages(blocks, question, history=None):
     hist = history_msgs(history)
     system = CHAT_ALL_SYSTEM + "\nהקטעים שנמצאו:\n\n" + blocks
-    msgs = [{"role": "system", "content": system}] + hist + [{"role": "user", "content": question}]
+    n = len(re.findall(r"^\[מקור \d+\]", blocks, re.M))
+    ask = question if n < 2 else question + "\n\n(קרא את כל %d המקורות לפני שאתה עונה, ושלב מכולם את מה שרלוונטי.)" % n
+    msgs = [{"role": "system", "content": system}] + hist + [{"role": "user", "content": ask}]
     return msgs, ctx_for(len(system) + sum(len(m["content"]) for m in hist) + len(question))
 
 
 def cited(text, sources):
-    """The sources the answer actually cites ([מקור 2, 3:10] / מקור 2 ו-3); all of them if none."""
+    """The sources the answer actually cites ([מקור 2, 3:10] / מקור 2 ו-3). None cited: none when the
+    answer says it found nothing, else all of them."""
     nums = {int(d) for d in re.findall(r"מקור\s*(\d+)(?![:\d])", text)}
     for m in re.finditer(r"מקורות\s*([\d\s,ו\-]+)", text):
         nums.update(int(d) for d in re.findall(r"\d+", m.group(1)))
-    got = [s for s in sources if s["n"] in nums]
-    return got or sources
+    got = [dict(s) for s in sources if s["n"] in nums]
+    for s in got:   # jump to the moment the answer cites ([מקור 2, 0:24]), not the first search hit
+        m = re.search(r"מקור\s*%d\s*,\s*(\d{1,2}):(\d{2})(?::(\d{2}))?" % s["n"], text)
+        if m:
+            a, b, c = m.groups()
+            s["start"] = float(int(a) * 3600 + int(b) * 60 + int(c) if c else int(a) * 60 + int(b))
+    if got:
+        return got
+    return [] if "לא מצאתי" in text else sources

@@ -74,14 +74,28 @@ def test_all():
             {"pid": "p1", "job": "j1", "name": JOB["name"], "project": "הנהלה", "start": 6.0, "spk_name": "דובר 2"},
             {"pid": "p1", "job": "j1", "name": JOB["name"], "project": "הנהלה", "start": 75.0, "spk_name": "מיכל"}]
     blocks, sources = chat.gather(hits, lambda p, j: jobs.get((p, j)), around=1)
-    check(len(sources) == 2 and sources[0]["n"] == 1 and sources[1]["start"] == 75.0, "gather dedupes passages")
+    check(len(sources) == 1 and sources[0]["n"] == 1 and sources[0]["start"] == 6.0, "gather: one source per meeting")
+    check(blocks.count("נתחיל בתקציב") == 1 and "מיכל תשלח" in blocks, "gather: passages merged without repeats")
+    b1, _ = chat.gather([dict(hits[0], start=0.0), hits[2]], lambda p, j: jobs.get((p, j)), around=0)
+    check("\n…\n" in b1, "gather: gap between passages marked")
     check("[מקור 1] פגישה: הנהלה / ישיבת הנהלה" in blocks and "[0:03] יוסי: נתחיל בתקציב." in blocks,
           "blocks carry meeting name and neighbours")
     msgs, ctx = chat.build_all_messages(blocks, "מה הוחלט?", [])
     check("[מקור N, mm:ss]" in msgs[0]["content"], "all-meetings prompt asks for citations")
+    sources = [dict(sources[0]), dict(sources[0], n=2, start=75.0)]
     got = chat.cited("הוחלט לקצץ [מקור 2, 1:15].", sources)
     check([s["n"] for s in got] == [2], "cited() keeps only cited sources")
+    check(got[0]["start"] == 75.0, "cited() start = cited time")
+    got = chat.cited("[מקור 1, 0:03]", sources)
+    check(got[0]["start"] == 3.0, "cited() moves start to the cited moment")
     check(len(chat.cited("אין ציטוט", sources)) == 2, "cited() falls back to all")
+    check(chat.cited("לא מצאתי את זה בהקלטות.", sources) == [], "cited(): not found -> no sources")
+    old = dict(JOB, id="j0", created=1700000000)
+    jobs[("p0", "j0")] = old
+    hits2 = [dict(hits[0])] + [{"pid": "p0", "job": "j0", "name": "ישנה", "project": "ישן", "start": 6.0}]
+    b2, s2 = chat.gather(hits2, lambda p, j: jobs.get((p, j)))
+    check([s["job"] for s in s2] == ["j0", "j1"] and b2.index("ישן") < b2.index("הנהלה /"),
+          "gather orders passages oldest meeting first")
     check([s["n"] for s in chat.cited("ראו מקורות 1 ו-2", sources)] == [1, 2], "cited() 'מקורות 1 ו-2'")
 
 

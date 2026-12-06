@@ -299,7 +299,8 @@ def search(index, query, open_jobs=(), open_pid=None, open_project="", limit=50,
         hits = [h for h in hits if h[0] == best]
     hits.sort(key=lambda h: (-h[0], -h[1], str(h[2]["project"]), str(h[2]["name"]), h[2]["start"]))
     out = []
-    for _, _, h in hits[:limit]:
+    for got, _, h in hits[:limit]:
         h["snippet"] = snippet(h["text"], qt)
+        h["words"] = got   # how many of the query words this row has
         out.append(h)
     return out
