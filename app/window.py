@@ -39,26 +39,39 @@ def open_window(url):
         return None
 
 
+# Shortcut logic shared (copied, stdlib only) with apply_update.py: keep the two in step.
+# Desktop + Start menu "תמלול עברית.lnk" -> shell\HebrewWhisper.exe (2.0 desktop app) when it is
+# there, else the old pythonw target. A shortcut with another target is replaced. Paths travel
+# through env vars and the folders come from Windows (the user name may be Hebrew, the desktop
+# may be redirected to OneDrive).
+SHORTCUT_PS = (
+    "$w=New-Object -ComObject WScript.Shell;"
+    "foreach($k in 'Desktop','Programs'){"
+    " $d=[Environment]::GetFolderPath($k); if(-not $d -or -not (Test-Path -LiteralPath $d)){continue};"
+    " $p=Join-Path $d ($env:HW_NAME+'.lnk');"
+    " if(Test-Path -LiteralPath $p){ $o=$w.CreateShortcut($p);"
+    "  if($o.TargetPath -eq $env:HW_TARGET -and $o.Arguments -eq $env:HW_ARGS){continue} };"
+    " $s=$w.CreateShortcut($p);$s.TargetPath=$env:HW_TARGET;$s.Arguments=$env:HW_ARGS;"
+    " $s.IconLocation=$env:HW_ICON;$s.WorkingDirectory=$env:HW_DIR;$s.Save()}")
+
+
+def shortcut_target(root):
+    exe = os.path.join(root, "shell", "HebrewWhisper.exe")
+    if os.path.isfile(exe):
+        return exe, ""
+    return (os.path.join(root, "python", "pythonw.exe"),
+            '-X utf8 "%s"' % os.path.join(root, "app", "server.py"))
+
+
 def ensure_shortcut(root):
-    """Desktop shortcut to the app, with its icon. Best effort, created once."""
-    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-    if not os.path.isdir(desktop):
-        return
-    lnk = os.path.join(desktop, APP_NAME + ".lnk")
-    if os.path.exists(lnk):
-        return
-    # Paths travel through env vars: the user name may be Hebrew.
-    env = dict(os.environ, HW_LNK=lnk,
-               HW_TARGET=os.path.join(root, "python", "pythonw.exe"),
-               HW_ARGS='-X utf8 "%s"' % os.path.join(root, "app", "server.py"),
+    """Desktop + Start menu shortcuts to the app, with its icon. Best effort."""
+    target, args = shortcut_target(root)
+    env = dict(os.environ, HW_NAME=APP_NAME, HW_TARGET=target, HW_ARGS=args,
                HW_ICON=os.path.join(root, "app", "icon.ico"), HW_DIR=root)
-    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:HW_LNK);"
-          "$s.TargetPath=$env:HW_TARGET;$s.Arguments=$env:HW_ARGS;$s.IconLocation=$env:HW_ICON;"
-          "$s.WorkingDirectory=$env:HW_DIR;$s.Save()")
     try:
         subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                                     r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-                        "-NoProfile", "-NonInteractive", "-Command", ps],
+                                     r"System32\WindowsPowerShell1.0\powershell.exe"),
+                        "-NoProfile", "-NonInteractive", "-Command", SHORTCUT_PS],
                        env=env, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:
         pass

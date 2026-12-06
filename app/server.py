@@ -21,12 +21,27 @@ from http.server import BaseHTTPRequestHandler
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appbase  # noqa: E402
 
+# ---- HW_SHELL / HW_PARENT_PID: the 2.0 desktop shell (shell\HebrewWhisper.exe) -------------------
+# HW_SHELL=1: started hidden by the shell. No browser window, no idle exit; stops when the shell's
+# process (HW_PARENT_PID) is gone or its stdin closes (the shell's "save and stop").
+import ctypes  # noqa: E402
+SHELL = os.environ.get("HW_SHELL") == "1"
+EXIT_UPDATE = 3   # tells the shell an update kit is installing: quit quietly, it restarts us
+SHELL_EXE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shell", "HebrewWhisper.exe")
+if (__name__ == "__main__" and not SHELL and os.environ.get("HW_NO_BROWSER") != "1"
+        and os.path.isfile(SHELL_EXE)):
+    # An old 1.1.0 shortcut / HEBREW-WHISPER.bat (pythonw server.py): the app is the shell now.
+    import subprocess  # noqa: E402
+    subprocess.Popen([SHELL_EXE], cwd=os.path.dirname(os.path.dirname(SHELL_EXE)),
+                     creationflags=0x00000008 | 0x00000200, close_fds=True)   # DETACHED, NEW_GROUP
+    raise SystemExit(0)
+
 try:
     OUT_DIR = appbase.out_dir()
 except OSError as _e:
     appbase.message_box("Hebrew Whisper: no folder to save into.\n%s" % _e)
     raise SystemExit(1)
-if sys.stdout is None:  # pythonw: no console, keep a log next to the outputs instead
+if sys.stdout is None or SHELL:  # pythonw / the shell: no console, keep a log next to the outputs
     sys.stdout = sys.stderr = open(os.path.join(OUT_DIR, "_log.txt"), "a", encoding="utf-8")
 
 import ai  # noqa: E402
@@ -669,11 +684,49 @@ def restore_autosave():
     log("restored %d unsaved recordings from autosave" % len(d["jobs"]))
 
 
+def watch_parent(server, pid):
+    """HW_SHELL: stop when the shell process is gone (crash, kill) - never leave python running."""
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    h = k32.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
+    if not h:
+        log("shell process %d not found - exiting" % pid)
+    else:
+        k32.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)
+        log("shell closed - exiting")
+    shell_stop(server)
+
+
+def watch_stdin(server):
+    """HW_SHELL: the shell closes our stdin when its window closes."""
+    try:   # raw fd reads: a buffered reader blocked here would abort the interpreter at exit
+        fd = sys.stdin.fileno()
+        while os.read(fd, 4096):
+            pass
+    except Exception:
+        pass
+    log("shell asked to stop")
+    shell_stop(server)
+
+
+def shell_stop(server):
+    t = threading.Timer(8, lambda: os._exit(0))   # never hang around if shutdown sticks
+    t.daemon = True
+    t.start()
+    try:
+        autosave_now()   # unsaved work comes back on the next start
+    except Exception:
+        pass
+    server.shutdown()
+
+
 def main():
     try:
         server, port = appbase.bind(Handler, PORT)
     except OSError as e:
-        appbase.message_box("Hebrew Whisper could not start:\n%s" % e)
+        if not SHELL:
+            appbase.message_box("Hebrew Whisper could not start:\n%s" % e)
+        log("could not start: %s" % e)
         return 1
     url = "http://127.0.0.1:%d/" % port
     if server is None:
@@ -691,10 +744,27 @@ def main():
     threading.Thread(target=autosave_loop, daemon=True).start()
     threading.Thread(target=upd.loop, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
-    threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
-    log("Hebrew Whisper %s on %s" % (VERSION, url))
+    exit_code = [0]
+    if SHELL:
+        apply0 = upd.apply
+
+        def apply_and_tell_shell():
+            apply0()
+            exit_code[0] = EXIT_UPDATE
+        upd.apply = apply_and_tell_shell
+        try:
+            ppid = int(os.environ.get("HW_PARENT_PID") or 0)
+        except ValueError:
+            ppid = 0
+        if ppid:
+            threading.Thread(target=watch_parent, args=(server, ppid), daemon=True).start()
+        if sys.stdin is not None:
+            threading.Thread(target=watch_stdin, args=(server,), daemon=True).start()
+    else:
+        threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
+    log("Hebrew Whisper %s on %s%s" % (VERSION, url, " (desktop shell)" if SHELL else ""))
     if os.environ.get("HW_NO_BROWSER") != "1":
-        window.ensure_shortcut(engine.ROOT)
+        threading.Thread(target=window.ensure_shortcut, args=(engine.ROOT,), daemon=True).start()
         proc = window.open_window(url)
         if proc:
             win["app"] = True
@@ -703,8 +773,16 @@ def main():
         server.serve_forever()
     finally:
         ai.stop()
-    return 0
-
+    if SHELL:
+        # Leave at once with our code (EXIT_UPDATE tells the shell to quit quietly): the watcher
+        # threads are still blocked in the OS and must not hold up interpreter shutdown.
+        log("engine stopped (exit %d)" % exit_code[0])
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(exit_code[0])
+    return exit_code[0]
 
 if __name__ == "__main__":
     try:
