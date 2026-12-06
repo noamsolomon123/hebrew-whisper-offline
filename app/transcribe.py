@@ -16,7 +16,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-MODEL_DIR = os.path.join(ROOT, "model")
+MODEL_DIR = os.environ.get("HW_MODEL_DIR") or os.path.join(ROOT, "model")
 SAMPLE = os.path.join(HERE, "sample-he.mp3")
 MEDIA_EXT = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".amr",

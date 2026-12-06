@@ -10,7 +10,8 @@ import uuid
 DIR = os.path.join(os.path.expanduser("~"), "Documents", "Hebrew-Whisper-Output", "_projects")
 
 KEEP = ("id", "name", "size", "state", "error", "duration", "seconds", "device", "out",
-        "segments", "spk", "edited", "ai", "ai_state", "ai_error", "done_tasks", "created", "audio")
+        "segments", "spk", "edited", "ai", "ai_state", "ai_error", "done_tasks", "created", "audio",
+        "words", "speakers", "cuts", "chat")
 
 
 def _path(pid):

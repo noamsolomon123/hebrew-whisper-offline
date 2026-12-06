@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler
@@ -33,6 +34,7 @@ import projects  # noqa: E402
 import window  # noqa: E402
 import transcribe as engine  # noqa: E402
 import updates  # noqa: E402
+import api_registry as R  # noqa: E402
 from version import VERSION  # noqa: E402
 
 PORT = int(os.environ.get("HW_PORT", "8765"))
@@ -190,10 +192,16 @@ def worker():
             job["segments"] = [[a, z, t] for a, z, t in segs]
 
         try:
-            segs, dur = engine.transcribe(job["path"], progress)
+            kw = {}
+            for extra in R.run_hooks("transcribe_kwargs", job):
+                kw.update(extra or {})
+            segs, dur = engine.transcribe(job["path"], progress, **kw)
             job["segments"] = [[a, z, t] for a, z, t in segs]
             job.update(phase="speakers", progress=100.0)
             job["spk"] = engine.find_speakers(segs)
+            if engine.state.get("words") is not None:
+                job["words"] = engine.state.pop("words")
+            R.run_hooks("after_transcribe", job)
             job["phase"] = None
             base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
             engine.write_outputs(base + ".x", segs, job["spk"])
@@ -424,6 +432,16 @@ class Handler(BaseHTTPRequestHandler):
             os.makedirs(OUT_DIR, exist_ok=True)
             os.startfile(OUT_DIR)
             return self.send(200, {"ok": True})
+        if u.path == "/api/job":
+            job = jobs.get((q.get("id") or [""])[0])
+            if not job:
+                return self.send(404, {"error": "not found"})
+            d = public(job)
+            for k in ("segments", "spk", "words", "speakers", "cuts", "chat"):
+                d[k] = job.get(k)
+            return self.send(200, d)
+        if u.path in R.GET:
+            return R.GET[u.path](self, q)
         return self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -555,6 +573,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e:
                 return self.send(500, {"error": "השמירה נכשלה: %s" % e})
             project.update(id=pid, name=name, dirty=False, restored=False)
+            R.run_hooks("after_save", pid, name, snap)
             autosave_now()
             log("project saved: %s (%d recordings)" % (name, len(snap)))
             return self.send(200, {"ok": True, "id": pid})
@@ -600,7 +619,12 @@ class Handler(BaseHTTPRequestHandler):
             projects.delete(pid)
             if project["id"] == pid:
                 project.update(id=None, dirty=bool(jobs))
+            R.run_hooks("after_delete", pid)
             return self.send(200, {"ok": True})
+        if u.path in R.POST:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = R.parse_body(self.rfile.read(length) if length else b"")
+            return R.POST[u.path](self, q, body)
         return self.send(404, {"error": "not found"})
 
 
@@ -648,6 +672,10 @@ def main():
             window.open_window(url)
         return 0
     srv["server"] = server
+    R.ctx = types.SimpleNamespace(jobs=jobs, order=order, lock=lock, log=log, OUT_DIR=OUT_DIR, project=project,
+                                  touch=touch, audio_of=audio_of, todo=todo, engine=engine, gpu=gpu,
+                                  status=status, projects=projects)
+    R.load_plugins()
     restore_autosave()
     appbase.clean_incoming(WORK_DIR, {j.get("path") for j in jobs.values()})
     threading.Thread(target=autosave_loop, daemon=True).start()

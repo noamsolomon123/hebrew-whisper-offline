@@ -44,6 +44,9 @@ def _writable(d):
 
 
 def out_dir():
+    if os.environ.get("HW_OUT"):   # tests / parallel dev servers: a private output folder
+        os.makedirs(os.environ["HW_OUT"], exist_ok=True)
+        return os.environ["HW_OUT"]
     # A folder that already holds our work wins (history lives there); then the real Documents
     # (may be redirected, or blocked by OneDrive / Controlled Folder Access); then the local fallbacks.
     home_docs = os.path.join(os.path.expanduser("~"), "Documents")
