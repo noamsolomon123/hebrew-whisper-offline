@@ -24,6 +24,7 @@ MIN_SEC = 6.0
 MAX_WINS = 2500
 
 _ex = []
+last = {}   # the last diarize(): {"emb": {speaker: (n, dim) voice prints}} for the voice library
 
 
 def available():
@@ -129,8 +130,11 @@ def _smooth(lab, wins):
 
 def diarize(audio, progress=None, thresh=None):
     """-> [(start_sec, end_sec, speaker)], speakers numbered 0, 1, ... in order of first word."""
+    last.clear()
     wins = _windows(audio)
     if len(wins) < 2:
+        if wins:
+            last["emb"] = {0: _embed(audio, wins)}
         return [(a / SR, z / SR, 0) for a, z in wins]
     E = _embed(audio, wins, progress)
     lab = _cluster(E, THRESH if thresh is None else thresh)
@@ -139,7 +143,25 @@ def diarize(audio, progress=None, thresh=None):
     order = {}
     for c in lab:
         order.setdefault(int(c), len(order))
+    last["emb"] = {order[c]: E[lab == c] for c in order}
     return [(a / SR, z / SR, order[int(c)]) for (a, z), c in zip(wins, lab)]
+
+
+def embed_ranges(audio, ranges, cap=200):
+    """Voice prints of the speech inside [(start_sec, end_sec), ...] of `audio` (enrolment:
+    a passage the user picked, a sample file, or one speaker's segments). -> (n, dim), maybe n=0."""
+    wins = []
+    for a, z in ranges:
+        a, z = max(0, int(a * SR)), min(len(audio), int(z * SR))
+        if z - a < int(0.4 * SR):
+            continue
+        for wa, wz in _windows(audio[a:z]):
+            wins.append((a + wa, a + wz))
+    if len(wins) > cap:
+        wins = [wins[int(i)] for i in np.linspace(0, len(wins) - 1, cap)]
+    if not wins:
+        return np.zeros((0, _extractor().dim), np.float32)
+    return _embed(audio, wins)
 
 
 def assign(segs, turns):

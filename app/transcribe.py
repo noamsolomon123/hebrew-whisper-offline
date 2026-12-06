@@ -173,6 +173,7 @@ def find_speakers(segs, on_progress=None):
     """Speaker number per segment (0, 1, ...) for the audio transcribed last, or None when one
     voice was heard (or speaker detection is not installed). Never fails the transcript."""
     audio, state["audio"] = state.get("audio"), None
+    state["emb"] = None
     if audio is None or not segs:
         return None
     try:
@@ -182,6 +183,7 @@ def find_speakers(segs, on_progress=None):
             return None
         t0 = time.time()
         spk = diarize.assign(segs, diarize.diarize(audio, on_progress))
+        state["emb"] = diarize.last.get("emb")   # voice prints per speaker, for the voice library
         print("  speakers: %d (%.0fs)" % (diarize.count(spk), time.time() - t0))
         return spk
     except Exception as e:
