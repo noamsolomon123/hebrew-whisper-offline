@@ -89,9 +89,17 @@ def touch():
     autosave_due[0] = True
 
 
+autosave_lock = threading.Lock()
+
+
 def autosave_now():
     # Unsaved work is mirrored to disk, so a crash, sleep or closed window loses nothing.
     autosave_due[0] = False
+    with autosave_lock:   # snapshot + write as one step: an older snapshot never lands over a newer one
+        _autosave_write()
+
+
+def _autosave_write():
     try:
         if project["dirty"] and jobs:
             with lock:
@@ -146,6 +154,7 @@ def load_model():
         log("model load FAILED\n" + traceback.format_exc())
 
 
+gpu_lock = threading.RLock()
 gpu = {"holder": "whisper"}   # which model holds the GPU now: "whisper" or "ai"
 
 
@@ -195,46 +204,53 @@ def worker():
         if not job or job["state"] == "cancelled":
             continue
         if kind == "ai":
-            run_ai(job, item[2])
+            with gpu_lock:
+                run_ai(job, item[2])
             continue
-        if gpu["holder"] == "ai":
-            ai.unload()
-            gpu["holder"] = "whisper"
-        if status["model"] != "ready":
-            job.update(state="error", error="המודל לא נטען: %s" % status["error"])
-            continue
-        job.update(state="running", started=time.time())
+        with gpu_lock:   # one model on the GPU at a time (the chat takes this lock too)
+            transcribe_job(job)
 
-        def progress(pct, segs, job=job):
-            job["progress"] = pct
-            job["segments"] = [[a, z, t] for a, z, t in segs]
 
-        try:
-            kw = {}
-            for extra in R.run_hooks("transcribe_kwargs", job):
-                kw.update(extra or {})
-            segs, dur = engine.transcribe(job["path"], progress, **kw)
-            job["segments"] = [[a, z, t] for a, z, t in segs]
-            job.update(phase="speakers", progress=100.0)
-            job["spk"] = engine.find_speakers(segs)
-            if engine.state.get("words") is not None:
-                job["words"] = engine.state.pop("words")
-            R.run_hooks("after_transcribe", job)
-            job["phase"] = None
-            base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
-            engine.write_outputs(base + ".x", segs, job["spk"])
-            job.update(state="done", progress=100.0, duration=dur, out=base,
-                       seconds=time.time() - job["started"], device=engine.state["device"])
-            touch()
-            log("done %s (%.0fs)" % (job["name"], job["seconds"]))
-        except Exception as e:
-            msg = str(e).splitlines()[0][:300] if str(e) else repr(e)
-            if "Invalid data" in msg or "could not" in msg.lower() or "decode" in msg.lower():
-                msg = "הקובץ לא נקרא כשמע או וידאו. אולי הוא פגום או בפורמט אחר."
-            job.update(state="error", error=msg)
-            log("FAILED %s\n%s" % (job["name"], traceback.format_exc()))
-        finally:
-            stash_audio(job)
+def transcribe_job(job):
+    if gpu["holder"] == "ai":
+        ai.unload()
+        gpu["holder"] = "whisper"
+    if status["model"] != "ready":
+        job.update(state="error", error="המודל לא נטען: %s" % status["error"])
+        return
+    job.update(state="running", started=time.time())
+
+    def progress(pct, segs, job=job):
+        job["progress"] = pct
+        job["segments"] = [[a, z, t] for a, z, t in segs]
+
+    try:
+        kw = {}
+        for extra in R.run_hooks("transcribe_kwargs", job):
+            kw.update(extra or {})
+        segs, dur = engine.transcribe(job["path"], progress, **kw)
+        job["segments"] = [[a, z, t] for a, z, t in segs]
+        job.update(phase="speakers", progress=100.0)
+        job["spk"] = engine.find_speakers(segs)
+        if engine.state.get("words") is not None:
+            job["words"] = engine.state.pop("words")
+        R.run_hooks("after_transcribe", job)
+        job["phase"] = None
+        base = unique_base(OUT_DIR, os.path.splitext(job["name"])[0])
+        engine.write_outputs(base + ".x", job["segments"], job["spk"], job.get("speakers"))
+        job.update(state="done", progress=100.0, duration=dur, out=base,
+                   seconds=time.time() - job["started"], device=engine.state["device"])
+        touch()
+        log("done %s (%.0fs)" % (job["name"], job["seconds"]))
+    except Exception as e:
+        msg = str(e).splitlines()[0][:300] if str(e) else repr(e)
+        if "Invalid data" in msg or "could not" in msg.lower() or "decode" in msg.lower():
+            msg = "הקובץ לא נקרא כשמע או וידאו. אולי הוא פגום או בפורמט אחר."
+        job.update(state="error", error=msg)
+        log("FAILED %s\n%s" % (job["name"], traceback.format_exc()))
+    finally:
+        engine.state["audio"] = None   # a failed job must not keep the decoded file in memory
+        stash_audio(job)
 
 
 def stash_audio(job):
@@ -737,7 +753,7 @@ def main():
     srv["server"] = server
     R.ctx = types.SimpleNamespace(jobs=jobs, order=order, lock=lock, log=log, OUT_DIR=OUT_DIR, project=project,
                                   touch=touch, audio_of=audio_of, todo=todo, engine=engine, gpu=gpu,
-                                  status=status, projects=projects)
+                                  status=status, projects=projects, gpu_lock=gpu_lock)
     R.load_plugins()
     restore_autosave()
     appbase.clean_incoming(WORK_DIR, {j.get("path") for j in jobs.values()})

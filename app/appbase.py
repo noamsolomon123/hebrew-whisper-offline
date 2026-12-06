@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import shutil
+import threading
 import socket
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -128,7 +129,8 @@ def clean_incoming(folder, keep_paths):
 
 
 def write_json_atomic(path, data):
-    tmp = path + ".tmp"
+    # own tmp per writer thread: two threads writing the same file never share a half-written tmp
+    tmp = "%s.%d.tmp" % (path, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)

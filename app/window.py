@@ -70,7 +70,7 @@ def ensure_shortcut(root):
                HW_ICON=os.path.join(root, "app", "icon.ico"), HW_DIR=root)
     try:
         subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                                     r"System32\WindowsPowerShell1.0\powershell.exe"),
+                                     r"System32\WindowsPowerShell\v1.0\powershell.exe"),
                         "-NoProfile", "-NonInteractive", "-Command", SHORTCUT_PS],
                        env=env, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:

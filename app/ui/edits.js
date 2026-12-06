@@ -64,8 +64,9 @@ export async function exportAudio(fmt) {
   try {
     const d = await api.post("/api/export-audio", { job: j.id, fmt });
     $("#tMsg").textContent = "";
-    const name = stem(j.name) + (cuts().length ? " - ערוך" : "") + "." + fmt;
-    await saveUrl("/api/export-audio-file?job=" + encodeURIComponent(j.id) + "&fmt=" + fmt, name);
+    const f = d.fmt || fmt;   // no mp3 encoder -> the server wrote wav
+    const name = stem(j.name) + (cuts().length ? " - ערוך" : "") + "." + f;
+    await saveUrl("/api/export-audio-file?job=" + encodeURIComponent(j.id) + "&fmt=" + f, name);
     toast(d.path ? "נשמר גם בתיקיית התוצאות" : "השמע יוצא");
   } catch (e) {
     $("#tMsg").textContent = "";

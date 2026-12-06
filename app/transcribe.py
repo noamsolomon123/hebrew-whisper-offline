@@ -390,13 +390,13 @@ def docx_from_blocks(blocks):
     return buf.getvalue()
 
 
-def write_outputs(path, segs, spk=None):
+def write_outputs(path, segs, spk=None, names=None):
     base = os.path.splitext(os.path.abspath(path))[0]
     targets = [base]
     fallback = os.path.join(os.path.expanduser("~"), "Documents", "Hebrew-Whisper-Output",
                             os.path.basename(base))
     targets.append(fallback)
-    text = plain_text(segs, spk)
+    text = plain_text(segs, spk, names)
     for b in targets:
         try:
             os.makedirs(os.path.dirname(b), exist_ok=True)

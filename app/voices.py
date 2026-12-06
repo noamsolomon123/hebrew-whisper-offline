@@ -43,8 +43,11 @@ class Library:
             import json
             with open(p, encoding="utf-8") as f:
                 return json.load(f).get("voices") or []
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return []
+        except (OSError, ValueError):
+            # a damaged list must not be rewritten with one voice (every other name would be lost)
+            raise RuntimeError("קובץ ספריית הקולות פגום: %s" % p)
 
     def _write(self, voices):
         import json
@@ -95,7 +98,10 @@ class Library:
                 allp = np.concatenate([old, E]) if old.size and old.shape[1] == E.shape[1] else E
                 allp = allp[-MAX_SAMPLES:]
                 os.makedirs(self.dir, exist_ok=True)
-                np.save(self._npy(v["id"]), allp.astype(np.float32))
+                tmp = self._npy(v["id"]) + ".tmp"
+                with open(tmp, "wb") as f:   # whole file or nothing: a crash never leaves half a voice
+                    np.save(f, allp.astype(np.float32))
+                os.replace(tmp, self._npy(v["id"]))
                 v["samples"] = int(len(allp))
             v["updated"] = time.time()
             self._write(voices)

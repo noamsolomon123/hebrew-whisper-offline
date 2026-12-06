@@ -153,6 +153,11 @@ def _wait_gpu(st):
             break
         st["status"] = "ממתין לסיום התמלול…" if running else "ממתין לטעינת מודל התמלול…"
         time.sleep(0.5)
+
+
+
+def _take_gpu():
+    """Called with C.gpu_lock held: Whisper leaves the GPU (like server.run_ai)."""
     if C.gpu["holder"] == "whisper":
         C.engine._models.clear()
         gc.collect()
@@ -176,22 +181,24 @@ def _run(cid, st, build, on_done, on_error):
     try:
         with gen_lock:   # one answer at a time on the GPU
             _wait_gpu(st)
-            st["status"] = "מחפש בהקלטות…" if st.get("all") else "קורא את התמלול…"
+            with C.gpu_lock:   # held to the end of the answer: no transcription loads meanwhile
+                _take_gpu()
+                st["status"] = "מחפש בהקלטות…" if st.get("all") else "קורא את התמלול…"
 
-            def grow(text):
-                st["text"] = text
-            for scale in (1.0, 0.55, 0.3):   # the context estimate is a guess: shrink and retry
-                msgs, num_ctx, sources = build(scale)
-                st["sources"] = sources
-                st["status"] = "כותב…"
-                try:
-                    with ai.generating():
-                        text, model = ai.chat_stream(msgs, num_ctx, grow, chat.NUM_PREDICT, C.log)
-                    break
-                except RuntimeError as e:
-                    if "longer than the context" not in str(e) or scale == 0.3:
-                        raise
-                    C.log("chat %s: prompt too long for ctx %d, retrying smaller" % (cid, num_ctx))
+                def grow(text):
+                    st["text"] = text
+                for scale in (1.0, 0.55, 0.3):   # the context estimate is a guess: shrink and retry
+                    msgs, num_ctx, sources = build(scale)
+                    st["sources"] = sources
+                    st["status"] = "כותב…"
+                    try:
+                        with ai.generating():
+                            text, model = ai.chat_stream(msgs, num_ctx, grow, chat.NUM_PREDICT, C.log)
+                        break
+                    except RuntimeError as e:
+                        if "longer than the context" not in str(e) or scale == 0.3:
+                            raise
+                        C.log("chat %s: prompt too long for ctx %d, retrying smaller" % (cid, num_ctx))
         text = text.strip() or "לא התקבלה תשובה מהמודל. לנסות שוב."
         if st.get("all") and sources:
             st["sources"] = chat.cited(text, sources)

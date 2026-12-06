@@ -31,7 +31,10 @@ def snapshot(job):
 def save(pid, name, jobs):
     os.makedirs(DIR, exist_ok=True)
     pid = pid or uuid.uuid4().hex[:12]
-    old = load(pid) if os.path.exists(_path(pid)) else None
+    try:
+        old = load(pid) if os.path.exists(_path(pid)) else None
+    except (OSError, ValueError):
+        old = None   # a damaged file must not block saving over it
     data = {"id": pid, "name": name, "created": (old or {}).get("created") or time.time(),
             "saved": time.time(), "jobs": [snapshot(j) for j in jobs]}
     tmp = _path(pid) + ".tmp"

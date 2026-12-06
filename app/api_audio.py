@@ -153,6 +153,7 @@ def rename_voice(h, q, body):
         for e in (job.get("speakers") or {}).values():
             if e.get("voice") == b.get("id"):
                 e.update(name=v["name"], voice=v["id"])
+    ctx.touch()
     return h.send(200, {"voice": v})
 
 
@@ -167,6 +168,7 @@ def _rematch_open():
     for job in list(ctx.jobs.values()):
         if job.get("_emb"):
             _match_job(job, only_missing=True)
+            ctx.touch()
 
 
 @R.post("/api/speaker")

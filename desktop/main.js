@@ -29,6 +29,7 @@ let engineErr = ''         // its last stderr lines (startup errors happen befor
 let port = null
 let outDir = null          // from /api/status, for the log path on the error page
 let quitting = false
+let closingWin = false     // the window's close was asked (vs. a reload)
 let leaving = false        // close confirmed / engine stopping
 
 app.setAppUserModelId('HebrewWhisper')
@@ -145,8 +146,15 @@ function showError(code) {
   win.loadFile(path.join(__dirname, 'splash.html'), { search: q.toString() })
 }
 
+let connecting = false
 async function connect() {
-  if (!win || win.isDestroyed()) return
+  // one at a time: F5 / retry while the engine is still starting must not spawn a second engine
+  if (connecting || !win || win.isDestroyed()) return
+  connecting = true
+  try { await connectOnce() } finally { connecting = false }
+}
+
+async function connectOnce() {
   win.loadFile(path.join(__dirname, 'splash.html'))
   port = await findEngine()
   if (port == null) {
@@ -154,7 +162,7 @@ async function connect() {
       engineErr = 'לא נמצא: ' + (fs.existsSync(PY) ? SERVER : PY)
       return showError(null)
     }
-    startEngine()
+    if (!engine) startEngine()
     const t0 = Date.now()
     while (port == null) {
       if (!engine) return                        // it exited: onEngineExit shows the error
@@ -249,7 +257,8 @@ function makeWindow() {
       message: 'יש עבודה שעוד לא נשמרה',
       detail: 'היא נשמרת אוטומטית וחוזרת בפתיחה הבאה',
     })
-    if (r === 0) { leaving = true; e.preventDefault() }
+    // a confirmed reload (F5) is not leaving: only closing the window is
+    if (r === 0) { if (closingWin) leaving = true; e.preventDefault() } else closingWin = false
   })
   wc.session.on('will-download', (e, item) => {
     const want = pendingSaves.get(item.getURL())
@@ -272,6 +281,7 @@ function makeWindow() {
     }
     if (DEV && input.key === 'F12') wc.toggleDevTools()
   })
+  win.on('close', () => { closingWin = true })
   win.on('close', saveBounds)
   win.on('closed', () => { win = null })
 }
