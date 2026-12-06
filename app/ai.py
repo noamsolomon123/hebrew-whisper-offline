@@ -214,8 +214,27 @@ def stop():
         _proc.terminate()
 
 
-def unload():
+_active = {"n": 0}
+_active_cv = threading.Condition()
+
+
+class generating:
+    """`with ai.generating():` marks a chat answer in progress; unload() waits for it, so the
+    transcription worker never pulls the model out from under a streaming answer."""
+    def __enter__(self):
+        with _active_cv:
+            _active["n"] += 1
+
+    def __exit__(self, *a):
+        with _active_cv:
+            _active["n"] -= 1
+            _active_cv.notify_all()
+
+
+def unload(wait=900):
     """Frees the GPU memory gemma holds, so Whisper can load again."""
+    with _active_cv:
+        _active_cv.wait_for(lambda: _active["n"] <= 0, timeout=wait)
     url, model = _found["url"], _found["model"]
     if not url:
         return
@@ -282,6 +301,50 @@ def _chat(url, model, system, user, num_ctx, on_text=None, temperature=0.2):
         _found["url"] = None
         raise RuntimeError("החיבור למנוע ה-AI נותק (%s). לנסות שוב; אם חוזר - לפתוח מחדש את התוכנה." % e)
     return "".join(parts)
+
+
+def chat_stream(messages, num_ctx, on_text=None, num_predict=2048, log=print, temperature=0.3):
+    """Free-text chat (no JSON) over Ollama /api/chat, streaming. on_text(text so far) is called
+    as the answer grows. Returns (answer, model)."""
+    url, model = connect(log)
+    body = {"model": model, "stream": True, "keep_alive": "10m", "messages": messages,
+            "options": {"temperature": temperature, "top_p": 0.9, "num_ctx": num_ctx,
+                        "num_predict": num_predict, "repeat_penalty": 1.05}}
+    if _found.get("think") is None:
+        try:
+            caps = json.loads(_post(url + "/api/show", {"model": model}, timeout=30).read()).get("capabilities") or []
+            _found["think"] = "thinking" in caps
+        except Exception:
+            _found["think"] = False
+    if _found["think"]:
+        body["think"] = False
+    parts = []
+    last = [0.0]
+    try:
+        with _post(url + "/api/chat", body) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                d = json.loads(line)
+                if d.get("error"):
+                    raise RuntimeError(d["error"])
+                parts.append((d.get("message") or {}).get("content", ""))
+                now = time.time()
+                if on_text and now - last[0] > 0.15:
+                    last[0] = now
+                    on_text("".join(parts))
+                if d.get("done"):
+                    break
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError("מנוע ה-AI החזיר שגיאה (%d): %s" % (e.code, msg))
+    except (urllib.error.URLError, ConnectionError, socket.timeout) as e:
+        _found["url"] = None
+        raise RuntimeError("החיבור למנוע ה-AI נותק (%s). לנסות שוב; אם חוזר - לפתוח מחדש את התוכנה." % e)
+    text = "".join(parts)
+    if on_text:
+        on_text(text)
+    return text, model
 
 
 def _progress(say, where):
