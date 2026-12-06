@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תמלול עברית</title>
+<link rel="icon" href="/icon.ico">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand"><i data-ic="mic"></i><b>תמלול עברית</b></span>
+  <span class="sep"></span>
+  <span id="projName" class="proj" title="שם הפרויקט (לחיצה לשמירה בשם)">פרויקט חדש</span>
+  <span id="projState" class="pstate"></span>
+  <button id="btnSave" class="tb" title="שמירת הפרויקט (Ctrl+S)"><i data-ic="save"></i><span>שמירה</span></button>
+  <button id="btnNew" class="tb" title="פרויקט חדש"><i data-ic="plus"></i><span>חדש</span></button>
+  <span class="grow"></span>
+  <span id="engine" class="engine" role="status" aria-live="polite"><span class="dot busy"></span><span class="t">המודל נטען…</span></span>
+  <button id="btnUpd" class="tb" title="עדכוני תוכנה"><i data-ic="update"></i><span>עדכונים</span></button>
+  <button id="btnKeys" class="tb icon" title="קיצורי מקלדת" aria-label="קיצורי מקלדת"><i data-ic="keyboard"></i></button>
+  <button id="btnSettings" class="tb icon" title="הגדרות" aria-label="הגדרות"><i data-ic="settings"></i></button>
+</header>
+
+<main id="work">
+  <!-- RTL start (right): library -->
+  <aside id="lib" class="panel" aria-label="ספרייה">
+    <div class="ph"><span>ספרייה</span><span class="grow"></span>
+      <button id="btnImport" class="tb" title="ייבוא קבצי שמע או וידאו"><i data-ic="upload"></i><span>ייבוא</span></button>
+      <button id="btnRec" class="tb" title="הקלטה מהמיקרופון"><i data-ic="rec"></i><span>הקלטה</span></button>
+    </div>
+    <div id="recLive" class="reclive" hidden>
+      <span class="rdot"></span><span id="recTime">0:00</span><span class="meter"><i id="recLevel"></i></span>
+      <button id="recStop" class="tb primary">עצירה ותמלול</button>
+      <button id="recPause" class="tb">השהיה</button>
+      <button id="recCancel" class="tb icon" title="ביטול ההקלטה" aria-label="ביטול ההקלטה"><i data-ic="x"></i></button>
+    </div>
+    <div class="searchbox"><i data-ic="search"></i>
+      <input id="gq" type="search" placeholder="חיפוש בכל הפגישות" aria-label="חיפוש בכל הפגישות"></div>
+    <div id="libBody" class="pb scroll"></div>
+    <div class="pf">
+      <button id="btnExportAll" class="tb" title="כל ההקלטות והסיכומים בקובץ Word אחד"><i data-ic="word"></i><span>ייצוא הכל</span></button>
+      <button id="btnFolder" class="tb" title="פתיחת תיקיית התוצאות"><i data-ic="folder"></i><span>תיקייה</span></button>
+    </div>
+    <input id="pick" type="file" multiple hidden accept="audio/*,video/*,.mxf,.mts,.amr,.opus">
+  </aside>
+  <div class="split v" data-split="lib" role="separator" aria-orientation="vertical"></div>
+
+  <!-- center: transcript -->
+  <section id="tx" class="panel" aria-label="תמלול">
+    <div class="ph">
+      <span id="txTitle" class="ttl" title="שינוי שם (F2)">—</span>
+      <span id="txMeta" class="meta"></span>
+      <span class="grow"></span>
+      <span id="txTools" class="tools" hidden>
+        <button id="btnFind" class="tb icon" title="חיפוש והחלפה (Ctrl+F)" aria-label="חיפוש"><i data-ic="search"></i></button>
+        <button id="btnHideCuts" class="tb icon" title="הסתרת חלקים חתוכים" aria-label="הסתרת חלקים חתוכים" aria-pressed="false"><i data-ic="eye"></i></button>
+        <button id="btnCopy" class="tb icon" title="העתקת התמלול" aria-label="העתקה"><i data-ic="copy"></i></button>
+        <button id="btnTxt" class="tb" title="שמירה כ-TXT (בלי החלקים החתוכים)"><i data-ic="txt"></i><span>TXT</span></button>
+        <button id="btnDocx" class="tb" title="שמירה כ-Word (בלי החלקים החתוכים)"><i data-ic="word"></i><span>Word</span></button>
+      </span>
+    </div>
+    <div id="find" class="findbar" hidden role="search">
+      <input id="fq" type="search" placeholder="חיפוש בתמלול" aria-label="חיפוש בתמלול">
+      <span id="fCount" class="fcount"></span>
+      <button id="fPrev" class="tb icon" title="הקודם (Shift+Enter)" aria-label="הקודם"><i data-ic="up"></i></button>
+      <button id="fNext" class="tb icon" title="הבא (Enter)" aria-label="הבא"><i data-ic="down"></i></button>
+      <input id="fr" type="text" placeholder="להחליף ב…" aria-label="החלפה ב">
+      <button id="fRep" class="tb">החלפה</button>
+      <button id="fRepAll" class="tb">החלפת הכל</button>
+      <span class="grow"></span>
+      <button id="fClose" class="tb icon" title="סגירה (Esc)" aria-label="סגירת החיפוש"><i data-ic="x"></i></button>
+    </div>
+    <div id="txBody" class="pb scroll" tabindex="-1"></div>
+    <div id="selPop" class="selpop" hidden>
+      <button id="selFix" class="tb"><i data-ic="edit"></i><span>תקן ולמד</span></button>
+      <button id="selCut" class="tb" title="חיתוך הקטע (Delete)"><i data-ic="cut"></i><span>חיתוך</span></button>
+      <button id="selVoice" class="tb" title="לשמור את הקטע כדוגמת קול"><i data-ic="user"></i><span>דוגמת קול</span></button>
+    </div>
+  </section>
+  <div class="split v" data-split="side" role="separator" aria-orientation="vertical"></div>
+
+  <!-- RTL end (left): AI + speakers + vocabulary -->
+  <aside id="side" class="panel" aria-label="AI, דוברים ומילון">
+    <div class="ph tabs" role="tablist">
+      <button class="tab on" data-tab="chat" role="tab"><i data-ic="spark"></i>AI</button>
+      <button class="tab" data-tab="summary" role="tab">סיכום מסודר</button>
+      <button class="tab" data-tab="speakers" role="tab">דוברים</button>
+      <button class="tab" data-tab="vocab" role="tab">מילון</button>
+    </div>
+    <div id="sideChat" class="tabpane"></div>
+    <div id="sideSummary" class="tabpane" hidden></div>
+    <div id="sideSpeakers" class="tabpane scroll" hidden></div>
+    <div id="sideVocab" class="tabpane scroll" hidden></div>
+  </aside>
+</main>
+<div class="split h" data-split="tl" role="separator" aria-orientation="horizontal"></div>
+
+<!-- bottom: transport + timeline (time runs left to right, like every editor) -->
+<footer id="tl" aria-label="ציר זמן">
+  <div class="tlbar">
+    <button id="tPlay" class="tb icon" title="ניגון / עצירה (רווח)" aria-label="ניגון"><i data-ic="play"></i></button>
+    <span id="tTime" class="tc" dir="ltr">0:00.0 / 0:00</span>
+    <button id="tRate" class="tb" title="מהירות ניגון (L מאיץ, K עוצר)">1×</button>
+    <span class="sep"></span>
+    <button id="tIn" class="tb icon" title="נקודת כניסה (I)" aria-label="נקודת כניסה"><i data-ic="markin"></i></button>
+    <button id="tOut" class="tb icon" title="נקודת יציאה (O)" aria-label="נקודת יציאה"><i data-ic="markout"></i></button>
+    <span id="tSel" class="tsel" dir="ltr"></span>
+    <button id="tCut" class="tb" title="חיתוך הנבחר (Delete)"><i data-ic="cut"></i><span>חיתוך</span></button>
+    <button id="tKeep" class="tb" title="למחוק את כל השאר">השאר רק את הנבחר</button>
+    <button id="tUndo" class="tb icon" title="ביטול (Ctrl+Z)" aria-label="ביטול"><i data-ic="undo"></i></button>
+    <button id="tRedo" class="tb icon" title="חזרה (Ctrl+Shift+Z)" aria-label="חזרה"><i data-ic="redo"></i></button>
+    <span id="tCutsInfo" class="meta"></span>
+    <span class="grow"></span>
+    <span id="tMsg" class="meta"></span>
+    <button id="tZoomOut" class="tb icon" title="התרחקות (-)" aria-label="התרחקות"><i data-ic="zoomout"></i></button>
+    <button id="tZoomIn" class="tb icon" title="התקרבות (+ / Ctrl+גלגלת)" aria-label="התקרבות"><i data-ic="zoomin"></i></button>
+    <button id="tFit" class="tb" title="כל ההקלטה (\)">הכל</button>
+    <button id="tExport" class="tb" title="ייצוא השמע הערוך (בלי החלקים החתוכים)"><i data-ic="download"></i><span>ייצוא שמע</span></button>
+  </div>
+  <div id="tlWrap" class="tlwrap" dir="ltr"><canvas id="tlCanvas"></canvas><div id="tlEmpty" class="tlempty"></div></div>
+  <audio id="au" preload="metadata"></audio>
+</footer>
+
+<div id="dropZone"><div><i data-ic="upload"></i><b>שחררו כדי להוסיף לתמלול</b><span>שמע או וידאו · כמה קבצים יחד</span></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="modal" class="overlay"></div>
+<div id="menu" class="menu" hidden></div>
+<div id="gone"><div><b>התוכנה נסגרה</b><span>כדי להמשיך, פתחו שוב את "תמלול עברית".</span></div></div>
+<div id="updating"><div><b>מעדכן…</b><span id="updatingT">התוכנה תיסגר ותיפתח מחדש בעוד רגע</span></div></div>
+<script type="module" src="/ui/main.js"></script>
+</body>
+</html>

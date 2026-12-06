@@ -1,0 +1,77 @@
+// App state + a tiny event bus. Panels listen; nothing renders another panel directly.
+import { api } from "./api.js";
+
+export const S = {
+  model: { model: "loading" }, jobs: [], project: { id: null, name: "", dirty: false }, version: "", update: null,
+  sel: null,            // selected job id
+  job: null,            // /api/job detail of the selected job (segments, spk, words, speakers, cuts, chat)
+  jobKey: "",           // what the detail was loaded for (state + text length) - reload when it changes
+  uploads: {},          // temp id -> {id, name, size, pct, uploading}
+  hideCuts: localStorage.getItem("hw.hideCuts") === "1",
+  inPt: null, outPt: null,   // selection on the timeline (seconds)
+  voices: null,         // [{id, name, samples, updated}] or null = not loaded / not available
+};
+const L = {};
+export const on = (ev, fn) => (L[ev] = L[ev] || []).push(fn);
+export function emit(ev, ...a) { for (const fn of L[ev] || []) { try { fn(...a); } catch (e) { console.error(ev, e); } } }
+
+export const PALETTE = ["#4f9be8", "#e0a040", "#5cbf7d", "#c678dd", "#e06c75", "#56b6c2", "#d19a66", "#98a4ff"];
+export const spkColor = k => k == null || k < 0 ? "#6b6b73" : PALETTE[k % PALETTE.length];
+export function spkName(k, job = S.job) {
+  if (k == null || k < 0) return "";
+  const s = job && job.speakers && job.speakers[String(k)];
+  return (s && s.name) || "דובר " + (k + 1);
+}
+export const selJob = () => S.jobs.find(j => j.id === S.sel) || null;
+export const duration = () => (S.job && S.job.duration) || (S.job && S.job.segments && S.job.segments.length ? S.job.segments[S.job.segments.length - 1][1] : 0);
+
+/* ---- cuts: sorted, merged [[s, e], ...] ---- */
+export function mergeCuts(xs) {
+  const a = xs.filter(c => c && c[1] - c[0] > 0.01).map(c => [Math.max(0, c[0]), c[1]]).sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (const c of a) {
+    const last = out[out.length - 1];
+    if (last && c[0] <= last[1] + 0.01) last[1] = Math.max(last[1], c[1]); else out.push([c[0], c[1]]);
+  }
+  return out;
+}
+export const cuts = () => (S.job && S.job.cuts) || [];
+export function cutAt(t, cs = cuts()) {   // the cut that contains t, or null
+  let lo = 0, hi = cs.length - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (cs[m][1] <= t) lo = m + 1; else if (cs[m][0] > t) hi = m - 1; else return cs[m]; }
+  return null;
+}
+export function cutShare(a, z, cs = cuts()) {   // how much of [a, z] is cut (0..1)
+  if (z <= a || !cs.length) return 0;
+  let n = 0;
+  for (const [s, e] of cs) { if (e <= a) continue; if (s >= z) break; n += Math.min(e, z) - Math.max(s, a); }
+  return n / (z - a);
+}
+export const keptLength = () => Math.max(0, duration() - cuts().reduce((n, c) => n + c[1] - c[0], 0));
+
+/* ---- loading the selected job ---- */
+let loading = null;
+export async function loadJob(force) {
+  const j = selJob();
+  if (!j) { if (S.job) { S.job = null; S.jobKey = ""; emit("job"); } return; }
+  const key = [j.id, j.state, (j.text || "").length, j.speakers, j.ai_state, j.name, j.edited ? 1 : 0].join("|");
+  if (!force && key === S.jobKey && S.job && S.job.id === j.id) return;
+  if (loading === key && !force) return;
+  loading = key;
+  try {
+    const d = await api.get("/api/job?id=" + encodeURIComponent(j.id));
+    if (S.sel !== j.id) return;
+    const switched = !S.job || S.job.id !== d.id;
+    d.cuts = mergeCuts(d.cuts || []);
+    S.job = d; S.jobKey = key;
+    emit("job", switched);
+  } catch (e) { /* the next poll retries */ }
+  finally { if (loading === key) loading = null; }
+}
+export function selectJob(id, at) {
+  if (id === S.sel && S.job) { if (at != null) emit("seek", at, true); return; }
+  S.sel = id; S.job = null; S.jobKey = ""; S.inPt = S.outPt = null;
+  emit("select");
+  emit("job", true);
+  loadJob(true).then(() => { if (at != null) emit("seek", at, true); });
+}

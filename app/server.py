@@ -1,6 +1,6 @@
 # Hebrew Whisper - local drag-and-drop page.
 #
-# Serves app/ui.html on http://127.0.0.1:<port>/ and transcribes files dropped on it, one at a
+# Serves app/ui/index.html on http://127.0.0.1:<port>/ and transcribes files dropped on it, one at a
 # time, with the same engine as transcribe.py. Nothing leaves this PC: the server only listens
 # on 127.0.0.1. It exits by itself a minute after the last browser tab is closed.
 
@@ -42,9 +42,10 @@ projects.DIR = os.path.join(OUT_DIR, "_projects")
 AUTOSAVE = os.path.join(OUT_DIR, "_autosave.json")   # crash insurance for unsaved work
 WORK_DIR = os.path.join(OUT_DIR, "_incoming")
 AUDIO_DIR = os.path.join(OUT_DIR, "_audio")   # every job's audio, kept for the player
-UI = os.path.join(engine.HERE, "ui.html")
-STATIC = {"/ui.css": ("ui.css", "text/css; charset=utf-8"),
-          "/ui.js": ("ui.js", "application/javascript; charset=utf-8")}
+UI_DIR = os.path.join(engine.HERE, "ui")   # the page: index.html + app.css + ES modules, no build step
+UI_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml",
+            ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 IDLE_EXIT_SEC = 90          # app window: its poll keeps running even when minimized
 IDLE_EXIT_BROWSER_SEC = 900  # plain browser tab: background tabs poll rarely
 win = {"closed": False, "app": False}
@@ -376,12 +377,13 @@ class Handler(BaseHTTPRequestHandler):
         if not appbase.request_ok(self, self.server.server_address[1], False):
             return self.send(403, {"error": "forbidden"})
         last_ping[0] = time.time()
-        if u.path == "/":
-            with open(UI, "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
-        if u.path in STATIC:
-            fn, ctype = STATIC[u.path]
-            with open(os.path.join(engine.HERE, fn), "rb") as f:
+        if u.path == "/" or u.path.startswith("/ui/"):
+            rel = "index.html" if u.path == "/" else urllib.parse.unquote(u.path[4:])
+            full = os.path.normpath(os.path.join(UI_DIR, rel))
+            ctype = UI_TYPES.get(os.path.splitext(full)[1].lower())
+            if not ctype or not full.startswith(UI_DIR + os.sep) or not os.path.isfile(full):
+                return self.send(404, {"error": "not found"})
+            with open(full, "rb") as f:
                 return self.send(200, f.read(), ctype)
         if u.path == "/api/audio":
             job = jobs.get((q.get("id") or [""])[0])
