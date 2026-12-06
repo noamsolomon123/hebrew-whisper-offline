@@ -45,7 +45,7 @@ export function render(force) {
   let n = 0;
   for (let i = 0; i < segs.length;) {
     const k = spk ? spk[i] : -1;
-    let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30) e++;
+    let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30 && segs[e + 1][0] - segs[i][0] < 90) e++;
     html += `<div class="para" data-p="${n++}"><div class="who">` +
       (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול"><i class="chip" style="background:${spkColor(k)}"></i><span>${esc(spkName(k, j))}</span></button>` : "") +
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;

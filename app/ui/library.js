@@ -43,7 +43,7 @@ export function renderLib() {
   if (L.q) {
     if (L.hits == null) { set(`<div class="sect">מחפש…</div>`); return; }
     const note = L.searchNA ? `<div class="empty-s">חיפוש בכל הפגישות עוד לא זמין בגרסה הזאת של המנוע. מוצגות תוצאות מהפרויקט הפתוח בלבד.</div>` : "";
-    set(`<div class="sect">${L.hits.length ? L.hits.length + " תוצאות" : "תוצאות"}</div>${note}` + (L.hits.length ? L.hits.map((h, k) =>
+    set(`<div class="sect">${L.hits.length === 1 ? "תוצאה אחת" : L.hits.length ? L.hits.length + " תוצאות" : "תוצאות"}</div>${note}` + (L.hits.length ? L.hits.map((h, k) =>
       `<div class="item hit" data-hit="${k}" tabindex="0" role="button"><div class="n"><b>${esc(h.project || stem(h.name))}</b><span class="badge" dir="ltr">${fmtTime(h.start)}</span></div>
        <div class="s">${esc(h.project ? stem(h.name) : "")}${h.spk_name ? (h.project ? " · " : "") + esc(h.spk_name) : ""}</div><div class="snip">${mark(h.snippet || "", L.q)}</div></div>`).join("")
       : `<div class="empty-s">לא נמצא "${esc(L.q)}". אפשר לנסות מילה אחרת או חלק ממנה.</div>`));

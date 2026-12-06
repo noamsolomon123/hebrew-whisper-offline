@@ -69,9 +69,9 @@ export async function loadJob(force) {
   finally { if (loading === key) loading = null; }
 }
 export function selectJob(id, at) {
-  if (id === S.sel && S.job) { if (at != null) emit("seek", at, true); return; }
+  if (id === S.sel && S.job) { if (at != null) emit("seek", at); return; }
   S.sel = id; S.job = null; S.jobKey = ""; S.inPt = S.outPt = null;
   emit("select");
   emit("job", true);
-  loadJob(true).then(() => { if (at != null) emit("seek", at, true); });
+  loadJob(true).then(() => { if (at != null) setTimeout(() => emit("seek", at), 150); });
 }
