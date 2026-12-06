@@ -15,7 +15,7 @@ from ai_prompts import CHAT_ALL_SYSTEM, CHAT_PARTIAL_NOTE, CHAT_SYSTEM
 
 CTX_MAX = int(os.environ.get("HW_CHAT_CTX", "32768") or 32768)   # gemma4:26b on the A5000: 32k fits
 NUM_PREDICT = 2048
-CHARS_PER_TOKEN = 2.5      # Hebrew in gemma's tokenizer, on the safe side
+CHARS_PER_TOKEN = 1.7      # Hebrew chat prompts in gemma4: measured 1.87-2.1 chars/token (+ retry if over)
 HIST_CHARS = 6000          # previous turns kept (newest first)
 HIST_TURNS = 10
 LINE_CHARS = 450           # consecutive segments of one speaker are joined up to this
@@ -136,11 +136,11 @@ def history_msgs(history):
     return list(reversed(out))
 
 
-def build_messages(jobs, question, history=None, budget=None):
+def build_messages(jobs, question, history=None, budget=None, scale=1.0):
     """jobs: [job dict] (usually one). Returns (messages, num_ctx, partial)."""
     hist = history_msgs(history)
     hchars = sum(len(m["content"]) for m in hist)
-    budget = budget or budget_chars(hchars + len(question))
+    budget = budget or int(budget_chars(hchars + len(question)) * scale)
     lines, head = [], []
     for j in jobs:
         name = os.path.splitext(j.get("name") or "")[0]

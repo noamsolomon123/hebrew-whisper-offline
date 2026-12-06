@@ -177,14 +177,21 @@ def _run(cid, st, build, on_done, on_error):
         with gen_lock:   # one answer at a time on the GPU
             _wait_gpu(st)
             st["status"] = "מחפש בהקלטות…" if st.get("all") else "קורא את התמלול…"
-            msgs, num_ctx, sources = build()
-            st["sources"] = sources
-            st["status"] = "כותב…"
 
             def grow(text):
                 st["text"] = text
-            with ai.generating():
-                text, model = ai.chat_stream(msgs, num_ctx, grow, chat.NUM_PREDICT, C.log)
+            for scale in (1.0, 0.55, 0.3):   # the context estimate is a guess: shrink and retry
+                msgs, num_ctx, sources = build(scale)
+                st["sources"] = sources
+                st["status"] = "כותב…"
+                try:
+                    with ai.generating():
+                        text, model = ai.chat_stream(msgs, num_ctx, grow, chat.NUM_PREDICT, C.log)
+                    break
+                except RuntimeError as e:
+                    if "longer than the context" not in str(e) or scale == 0.3:
+                        raise
+                    C.log("chat %s: prompt too long for ctx %d, retrying smaller" % (cid, num_ctx))
         text = text.strip() or "לא התקבלה תשובה מהמודל. לנסות שוב."
         if st.get("all") and sources:
             st["sources"] = chat.cited(text, sources)
@@ -223,12 +230,12 @@ def api_chat(h, q, body):
         hist = list(all_history)
         all_history.append({"role": "user", "text": text, "ts": time.time()})
 
-        def build():
+        def build(scale):
             hits = do_search(text + " " + " ".join(t["text"] for t in hist[-2:] if t["role"] == "user"),
                              limit=60, all_words=False)
             if not hits:
                 hits = do_search(text, limit=60, all_words=False, drop_stop=False)
-            blocks, sources = chat.gather(hits, _project_job)
+            blocks, sources = chat.gather(hits, _project_job, budget=int(chat.budget_chars(4000) * scale))
             if not blocks:
                 blocks = "(לא נמצאו קטעים מתאימים בחיפוש)"
             msgs, num_ctx = chat.build_all_messages(blocks, text, hist)
@@ -251,15 +258,14 @@ def api_chat(h, q, body):
         if one is not None:
             hist = list(one.get("chat") or [])
             turn = {"role": "user", "text": text, "ts": time.time()}
-
             one["chat"] = (one.get("chat") or []) + [turn]
             C.touch()
         else:
             key = tuple(sorted(str(i) for i in ids))
             hist = list(_multi.get(key, []))
 
-        def build():
-            msgs, num_ctx, partial = chat.build_messages(sel, text, hist)
+        def build(scale):
+            msgs, num_ctx, partial = chat.build_messages(sel, text, hist, scale=scale)
             st["partial"] = partial
             return msgs, num_ctx, []
 
