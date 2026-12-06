@@ -3,6 +3,7 @@ import { $, esc, toast, ask, dialog, ic } from "./util.js";
 import { api, hwFetch } from "./api.js";
 import { S } from "./store.js";
 import { anyBusy } from "./project.js";
+import { openAiEngine } from "./aiengine.js";
 
 const U = { seen: null, lastSeen: false, updating: null, dlg: null, outDir: "" };
 
@@ -85,9 +86,11 @@ $("#btnSettings").onclick = () => dialog({ title: "הגדרות", body: `
   <div>גרסה <b>${esc(S.version)}</b>${window.hwShell ? " · אפליקציה" : " · דפדפן"}</div>
   <div class="muted">מנוע: ${S.model.model === "ready" ? (S.model.device === "cuda" ? "מוכן, כרטיס גרפי" : "מוכן, מעבד (איטי)") : S.model.model === "loading" ? "המודל נטען…" : "שגיאה"}</div>
   <label>תיקיית התוצאות</label><div class="row"><input type="text" readonly dir="ltr" value="${esc(U.outDir)}"><button class="tb solid" id="setFolder">${ic("folder")}<span>פתיחה</span></button></div>
+  <label>מנוע AI (סיכום וצ'אט)</label><div class="row"><button class="tb solid" id="setAi">${ic("spark")}<span>בחירת מנוע / שרת בעבודה</span></button></div>
   <label>פריסה</label><div class="row"><button class="tb solid" id="setLayout">איפוס גודל הפאנלים</button></div>`,
   buttons: [{ label: "סגירה" }],
   onOpen: d => {
+    d.querySelector("#setAi").onclick = openAiEngine;
     d.querySelector("#setFolder").onclick = () => hwFetch("/api/open-folder");
     d.querySelector("#setLayout").onclick = () => { for (const k of ["lib", "side", "tl"]) localStorage.removeItem("hw.size." + k); location.reload(); };
   } });

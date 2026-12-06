@@ -4,7 +4,8 @@
 # 1. Use an Ollama that is already running on 127.0.0.1 (AutoPoint's, on 11434-11440).
 # 2. Otherwise start AutoPoint's bundled ollama.exe ourselves on 11441, against AutoPoint's
 #    model folder, and stop it when this program exits.
-# Nothing here leaves the PC: every URL is 127.0.0.1.
+# Nothing here leaves the PC: every URL is 127.0.0.1 - unless the user chose a work server in
+# Settings (ai_remote.py: any OpenAI-compatible API); then every call goes there instead.
 
 import glob
 import json
@@ -17,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
+import ai_remote
 from ai_post import _dedupe_strs, _mmss, _repair, as_blocks, as_text, clean  # noqa: F401 (re-exported)
 from ai_prompts import FIX_JSON, MERGE_SYSTEM, PART_NOTE, SECTION_HE, SYSTEM
 
@@ -154,6 +156,9 @@ def _probe(urls):
 def connect(log=print):
     """Returns (url, model) or raises RuntimeError with a Hebrew message."""
     global _proc
+    r = ai_remote.active()
+    if r:
+        return r["url"], r["model"]
     if _found["url"] and _tags(_found["url"]) is not None:
         return _found["url"], _found["model"]
     if os.environ.get("HW_OLLAMA_URL"):
@@ -268,6 +273,9 @@ def _ctx_for(chars):
 
 
 def _chat(url, model, system, user, num_ctx, on_text=None, temperature=0.2):
+    if ai_remote.active():
+        return ai_remote.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                              on_text, NUM_PREDICT, temperature)[0]
     body = {"model": model, "stream": True, "format": "json", "keep_alive": "10m",
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": {"temperature": temperature, "top_p": 0.9, "num_ctx": num_ctx,
@@ -306,6 +314,8 @@ def _chat(url, model, system, user, num_ctx, on_text=None, temperature=0.2):
 def chat_stream(messages, num_ctx, on_text=None, num_predict=2048, log=print, temperature=0.3):
     """Free-text chat (no JSON) over Ollama /api/chat, streaming. on_text(text so far) is called
     as the answer grows. Returns (answer, model)."""
+    if ai_remote.active():
+        return ai_remote.chat(messages, on_text, num_predict, temperature)
     url, model = connect(log)
     body = {"model": model, "stream": True, "keep_alive": "10m", "messages": messages,
             "options": {"temperature": temperature, "top_p": 0.9, "num_ctx": num_ctx,

@@ -11,6 +11,7 @@
 # server.run_ai (gpu["holder"] = "ai"). ai.generating() makes the worker's ai.unload() wait for
 # a streaming answer before it loads Whisper back.
 
+import contextlib
 import gc
 import os
 import threading
@@ -28,6 +29,7 @@ from ai_prompts import DEFAULT_PROMPTS
 C = R.ctx
 INDEX = search.Index(os.path.join(C.OUT_DIR, "_index.sqlite"), C.projects.DIR)
 PROMPTS = os.path.join(C.OUT_DIR, "_prompts.json")
+ai.ai_remote.PATH = os.path.join(C.OUT_DIR, "_ai.json")
 chats = {}            # chat_id -> state dict
 all_history = []      # the "all meetings" conversation (not tied to one job; kept in memory)
 gen_lock = threading.Lock()
@@ -179,10 +181,13 @@ def _project_job(pid, jid):
 
 def _run(cid, st, build, on_done, on_error):
     try:
-        with gen_lock:   # one answer at a time on the GPU
-            _wait_gpu(st)
-            with C.gpu_lock:   # held to the end of the answer: no transcription loads meanwhile
-                _take_gpu()
+        remote = ai.ai_remote.active()
+        with gen_lock if not remote else contextlib.nullcontext():   # one answer at a time on the GPU
+            if not remote:
+                _wait_gpu(st)
+            with C.gpu_lock if not remote else contextlib.nullcontext():   # held to the end of the answer
+                if not remote:
+                    _take_gpu()
                 st["status"] = "מחפש בהקלטות…" if st.get("all") else "קורא את התמלול…"
 
                 def grow(text):
@@ -318,4 +323,68 @@ def api_chat_clear(h, q, body):
     C.touch()
     return h.send(200, {"ok": True})
 
+
+# ---- AI engine: built-in (Ollama/AutoPoint) or a work server (OpenAI API) --------------------
+#   GET  /api/ai/settings             -> {kind, url, model, has_key}   (the key never goes back)
+#   POST /api/ai/settings {kind, url, key?, model}   key omitted = keep, "" = remove
+#   POST /api/ai/models {url, key?}   -> {url (the base that answered), models:[id]}
+#   POST /api/ai/test {url?, key?, model?} -> {text, model, seconds}
+
+def _public_cfg(c):
+    return {"kind": c.get("kind") or "local", "url": c.get("url") or "", "model": c.get("model") or "",
+            "has_key": bool(c.get("key"))}
+
+
+def _with_key(b):
+    """The key from the request, or the saved one when the page left it out."""
+    k = b.get("key")
+    return ai.ai_remote.load().get("key") if k is None else str(k).strip()
+
+
+@R.get("/api/ai/settings")
+def ai_settings(h, q):
+    return h.send(200, _public_cfg(ai.ai_remote.load()))
+
+
+@R.post("/api/ai/settings")
+def ai_settings_save(h, q, body):
+    b = body if isinstance(body, dict) else {}
+    kind = "remote" if b.get("kind") == "remote" else "local"
+    c = ai.ai_remote.load()
+    c["kind"] = kind
+    if kind == "remote":
+        try:
+            c["url"] = ai.ai_remote.check_url(b.get("url"))
+        except ValueError as e:
+            return _err(h, 400, str(e))
+        c["model"] = str(b.get("model") or "").strip()[:200]
+        if not c["model"]:
+            return _err(h, 400, "צריך לבחור מודל")
+        c["key"] = _with_key(b)
+    ai.ai_remote.save(c)
+    C.log("AI engine: %s%s" % (kind, " %s / %s" % (c["url"], c["model"]) if kind == "remote" else ""))
+    return h.send(200, _public_cfg(c))
+
+
+@R.post("/api/ai/models")
+def ai_models(h, q, body):
+    b = body if isinstance(body, dict) else {}
+    try:
+        base, ids = ai.ai_remote.models(b.get("url"), _with_key(b))
+    except (ValueError, RuntimeError) as e:
+        return _err(h, 400, str(e))
+    return h.send(200, {"url": base, "models": ids})
+
+
+@R.post("/api/ai/test")
+def ai_test(h, q, body):
+    b = body if isinstance(body, dict) else {}
+    try:
+        cfg = {"url": ai.ai_remote.check_url(b.get("url")), "key": _with_key(b), "model": str(b.get("model") or "")}
+        t0 = time.time()
+        text, model = ai.ai_remote.chat([{"role": "user", "content": "ענה במשפט אחד קצר בעברית: מה בירת ישראל?"}],
+                                        max_tokens=60, temperature=0.0, cfg=cfg)
+    except (ValueError, RuntimeError) as e:
+        return _err(h, 400, str(e))
+    return h.send(200, {"text": text.strip()[:300], "model": model, "seconds": round(time.time() - t0, 1)})
 

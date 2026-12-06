@@ -168,7 +168,7 @@ def free_whisper():
 
 def run_ai(job, edited):
     job.update(ai_state="running", ai_msg="מתחיל…", ai_error=None)
-    if gpu["holder"] == "whisper":
+    if gpu["holder"] == "whisper" and not ai.ai_remote.active():   # a work server needs no GPU here
         free_whisper()
 
     def say(msg):
