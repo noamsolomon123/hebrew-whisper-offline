@@ -177,7 +177,7 @@ def run_ai(job, edited):
     try:
         segs, spk = editor.keep_segments(job["segments"], job.get("spk"), job.get("cuts"))
         segs = engine.labeled(segs, spk, job.get("speakers"))   # "דובר 2: ..." helps the AI tell who does what
-        res = ai.organize(segs, job["name"], edited or None, say, log)
+        res = ai.organize(segs, job["name"], edited or None, say, log, context=job.get("context"))
         job.update(ai=res, ai_state="done", ai_msg="", done_tasks=[])
         touch()
         if job.get("out"):
@@ -481,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
             if not job:
                 return self.send(404, {"error": "not found"})
             d = public(job)
-            for k in ("segments", "spk", "words", "speakers", "cuts", "chat", "num_spk"):
+            for k in ("segments", "spk", "words", "speakers", "cuts", "chat", "num_spk", "context"):
                 d[k] = job.get(k)
             return self.send(200, d)
         if u.path in R.GET:

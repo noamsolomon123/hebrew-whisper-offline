@@ -132,10 +132,13 @@ def has_mp3():
         return False
 
 
-def export(path, cuts, out_path, fmt="wav"):
+def export(path, cuts, out_path, fmt="wav", clean=False):
     """Writes the kept parts of `path` to out_path (.wav / .mp3). -> (out_path, fmt, seconds).
-    mp3 without an encoder falls back to wav (the returned fmt says which)."""
+    mp3 without an encoder falls back to wav (the returned fmt says which). clean: noise cleaning."""
     data, rate = _decode_native(path)
+    if clean:
+        import denoise
+        data = denoise.clean_pcm(data, rate)
     dur = len(data) / float(rate)
     parts = [data[int(round(s * rate)):int(round(e * rate))] for s, e in kept(cuts, dur)]
     out = np.concatenate(parts) if parts else np.zeros((0, data.shape[1]), np.int16)

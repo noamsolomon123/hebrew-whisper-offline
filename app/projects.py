@@ -11,7 +11,7 @@ DIR = os.path.join(os.path.expanduser("~"), "Documents", "Hebrew-Whisper-Output"
 
 KEEP = ("id", "name", "size", "state", "error", "duration", "seconds", "device", "out",
         "segments", "spk", "edited", "ai", "ai_state", "ai_error", "done_tasks", "created", "audio",
-        "words", "speakers", "cuts", "chat", "num_spk")
+        "words", "speakers", "cuts", "chat", "num_spk", "context")
 
 
 def _path(pid):

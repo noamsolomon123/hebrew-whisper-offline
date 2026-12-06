@@ -126,15 +126,17 @@ def run(path, device, on_progress=None, audio=None, prompt=None, hotwords=None, 
         print("\r  %5.1f%%  (%s / %s)" % (pct, ts(s.end, "."), ts(duration, ".")), end="", flush=True)
     print()
     segs = clean(raw)
-    state["words"] = ([(float(w.start), float(w.end), w.word.strip()) for s in raw if keep_raw(s)
+    # 4th field: the model's confidence in the word (0-1); the editor marks low ones for review
+    state["words"] = ([(float(w.start), float(w.end), w.word.strip(), round(float(w.probability), 3))
+                       for s in raw if keep_raw(s)
                        for w in (s.words or [])] if words else None)
     return segs, duration
 
 
-def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False):
+def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False, denoise=False):
     """-> (segments [(start, end, text)], duration). prompt: earlier text / style hint;
     hotwords: names and terms to prefer (e.g. "Avi Cohen, Rafael, Iron Dome");
-    words=True also fills state["words"] = [(start, end, word), ...] for the whole file."""
+    words=True also fills state["words"] = [(start, end, word, confidence), ...] for the whole file."""
     if state["device"] is None:
         state["device"] = pick_device()
     elif state.get("cpu_reason") == "memory":
@@ -142,7 +144,10 @@ def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False):
         state["device"], state["cpu_reason"] = "cuda", None
         _models.pop("cpu", None)
     audio = load_audio(path)
-    state["audio"] = audio   # kept for find_speakers(), which runs right after
+    state["audio"] = audio   # kept for find_speakers(), which runs right after (the original: voices match the library)
+    if denoise:
+        import denoise as dn
+        audio = dn.clean(audio)
     kw = dict(audio=audio, prompt=prompt, hotwords=hotwords, words=words)
     try:
         return run(path, state["device"], on_progress, **kw)

@@ -2,7 +2,9 @@
 # audio export), import of a local file. Auto-imported by api_registry.load_plugins().
 # Contract: docs/superpowers/specs/2026-12-06-hebrew-whisper-v2-design.md ("Audio/speakers/...").
 
+import json
 import os
+import re
 import shutil
 import time
 import urllib.parse
@@ -31,6 +33,33 @@ def lib():
 
 
 VOCAB = lambda: _p("_vocab.json")  # noqa: E731
+SETTINGS = lambda: _p("_settings.json")  # noqa: E731
+DEFAULTS = {"denoise": False}   # denoise: clean background noise before transcribing
+
+
+def settings():
+    try:
+        with open(SETTINGS(), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    return {k: type(v)(d.get(k, v)) for k, v in DEFAULTS.items()}
+
+
+@R.get("/api/settings")
+def get_settings(h, q):
+    return h.send(200, settings())
+
+
+@R.post("/api/settings")
+def set_settings(h, q, body):
+    b = body if isinstance(body, dict) else {}
+    d = settings()
+    d.update({k: type(DEFAULTS[k])(b[k]) for k in DEFAULTS if k in b})
+    with open(SETTINGS() + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(SETTINGS() + ".tmp", SETTINGS())
+    return h.send(200, d)
 
 
 def _err(h, code, msg):
@@ -275,7 +304,7 @@ def transcribe_kwargs(job):
     hw = vocab.hotwords(vocab.load(VOCAB()))
     if hw:
         ctx.log("hotwords for %s: %s" % (job.get("name"), hw[:200]))
-    return {"hotwords": hw, "words": True}
+    return {"hotwords": hw, "words": True, "denoise": settings()["denoise"]}
 
 
 def after_transcribe_fixes(job):
@@ -289,7 +318,8 @@ def after_transcribe_fixes(job):
         s[2] = t
     one = [f for f in fixes if " " not in f["from"]]
     if job.get("words") and one:
-        job["words"] = [[w[0], w[1], vocab.apply(w[2], one)] for w in job["words"]]
+        job["words"] = [[w[0], w[1], t] + (list(w[3:]) if t == w[2] else [])   # fixed word: confidence gone
+                        for w in job["words"] for t in [vocab.apply(w[2], one)]]
     if n:
         ctx.log("vocab: %d segments fixed in %s" % (n, job.get("name")))
 
@@ -335,6 +365,40 @@ def fix(h, q, body):
                 vocab.save(VOCAB(), vocab.learn(d, learned))
     ctx.touch()
     return h.send(200, {"segment": segs[i], "learned": [{"from": a, "to": z} for a, z in learned]})
+
+
+# ---------------------------------------------------------------- filler words ("אממ")
+#   POST /api/fillers {job, words: ["אממ", ...]} -> {removed, segments}
+# Takes the chosen words out of the text and out of the word times together (so the editor keeps
+# exact word times). Cutting them from the audio is a separate, undoable cut sent by the page.
+
+def bare(tok):
+    return re.sub(r"[^\w]", "", str(tok))
+
+
+@R.post("/api/fillers")
+def remove_fillers(h, q, body):
+    b = _body(body)
+    job = _job(b)
+    if not job:
+        return _err(h, 404, "not found")
+    drop = {bare(w) for w in (b.get("words") or []) if bare(w)}
+    if not drop:
+        return _err(h, 400, "words")
+    n = 0
+    with ctx.lock:
+        segs = job.get("segments") or []
+        for i, s in enumerate(segs):
+            toks = str(s[2]).split()
+            keep = [t for t in toks if bare(t) not in drop]
+            if len(keep) != len(toks):
+                n += len(toks) - len(keep)
+                segs[i] = [s[0], s[1], " ".join(keep)]
+        if job.get("words"):
+            job["words"] = [w for w in job["words"] if bare(w[2]) not in drop]
+    ctx.touch()
+    ctx.log("fillers: %d removed from %s" % (n, job.get("name")))
+    return h.send(200, {"removed": n, "segments": segs})
 
 
 # ---------------------------------------------------------------- editor
@@ -389,9 +453,10 @@ def export_audio(h, q, body):
     if not p:
         return _err(h, 404, "no audio")
     fmt = "mp3" if b.get("fmt") == "mp3" else "wav"
-    stem = os.path.splitext(job["name"])[0] + " - ערוך"
+    clean = bool(b.get("clean"))
+    stem = os.path.splitext(job["name"])[0] + (" - נקי" if clean else " - ערוך")
     try:
-        out, got, sec = editor.export(p, job.get("cuts"), _unique(os.path.join(ctx.OUT_DIR, stem + "." + fmt)), fmt)
+        out, got, sec = editor.export(p, job.get("cuts"), _unique(os.path.join(ctx.OUT_DIR, stem + "." + fmt)), fmt, clean)
     except Exception as e:
         ctx.log("export audio FAILED: %s" % e)
         return _err(h, 500, "הייצוא נכשל: %s" % str(e)[:200])
@@ -408,13 +473,14 @@ def export_audio_file(h, q):
     if not p:
         return _err(h, 404, "no audio")
     fmt = "mp3" if (q.get("fmt") or ["wav"])[0] == "mp3" else "wav"
+    clean = (q.get("clean") or ["0"])[0] == "1"
     folder = _p("_exports")
     os.makedirs(folder, exist_ok=True)
     try:
-        out, got, _ = editor.export(p, job.get("cuts"), os.path.join(folder, job["id"] + "." + fmt), fmt)
+        out, got, _ = editor.export(p, job.get("cuts"), os.path.join(folder, job["id"] + "." + fmt), fmt, clean)
     except Exception as e:
         return _err(h, 500, "הייצוא נכשל: %s" % str(e)[:200])
-    name = os.path.splitext(job["name"])[0] + " - ערוך." + got
+    name = os.path.splitext(job["name"])[0] + (" - נקי." if clean else " - ערוך.") + got
     size = os.path.getsize(out)
     h.send_response(200)
     h.send_header("Content-Type", "audio/mpeg" if got == "mp3" else "audio/wav")

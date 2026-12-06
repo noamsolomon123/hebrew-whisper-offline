@@ -20,7 +20,7 @@ import urllib.request
 
 import ai_remote
 from ai_post import _dedupe_strs, _mmss, _repair, as_blocks, as_text, clean  # noqa: F401 (re-exported)
-from ai_prompts import FIX_JSON, MERGE_SYSTEM, PART_NOTE, SECTION_HE, SYSTEM
+from ai_prompts import CONTEXT_NOTE, FIX_JSON, MERGE_SYSTEM, PART_NOTE, SECTION_HE, SYSTEM
 
 PREFERRED = ["gemma4:26b", "gemma4:12b", "gemma4:latest", "gemma4:12b-it-qat", "gemma4:e4b",
              "qwen2.5:14b", "gemma4:e2b"]
@@ -383,8 +383,9 @@ def _ask(url, model, system, user, num_ctx, on_text, log):
             raise RuntimeError("מודל ה-AI החזיר פעמיים תשובה לא תקינה. לנסות שוב.")
 
 
-def organize(segs, name, edited_text=None, progress=None, log=print):
-    """segs: [(start, end, text)]. edited_text: the user's corrected text (no times) or None."""
+def organize(segs, name, edited_text=None, progress=None, log=print, context=None):
+    """segs: [(start, end, text)]. edited_text: the user's corrected text (no times) or None.
+    context: the user's background note (topic, who took part, terms) - helps names and focus."""
     say = progress or (lambda msg: None)
     say("מתחבר למנוע ה-AI…")
     url, model = connect(log)
@@ -406,13 +407,14 @@ def organize(segs, name, edited_text=None, progress=None, log=print):
         where = "" if len(parts) == 1 else " (חלק %d מתוך %d)" % (i, len(parts))
         say(("טוען את %s לזיכרון…" % model) if i == 1 else "מסדר" + where + "…")
         note = PART_NOTE % (i, len(parts)) if len(parts) > 1 else ""
-        user = "שם הקובץ: %s\n%s\nהתמלול:\n%s" % (name, note, part)
+        bg = CONTEXT_NOTE % context.strip() if context and context.strip() else ""
+        user = "שם הקובץ: %s\n%s%s\nהתמלול:\n%s" % (name, bg, note, part)
         data = _ask(url, model, SYSTEM, user, num_ctx, _progress(say, where), log)
         results.append(clean(data, src, dur, timed))
     if len(results) == 1:
         out = results[0]
     else:
-        out = _merge(results, url, model, name, num_ctx, say, log, src, dur, timed)
+        out = _merge(results, url, model, name if not bg else name + "\n" + bg, num_ctx, say, log, src, dur, timed)
     log("AI: organized in %.0f s (%d part(s), ctx %d)" % (time.time() - t0, len(parts), num_ctx))
     out["model"] = model
     return out

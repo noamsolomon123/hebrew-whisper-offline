@@ -11,6 +11,7 @@ await import("./timeline.js");
 await import("./transcript.js");
 await import("./textsel.js");
 await import("./find.js");
+await import("./fillers.js");
 const project = await import("./project.js");
 const lib = await import("./library.js");
 const { startRec } = await import("./recorder.js");

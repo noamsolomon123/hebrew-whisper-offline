@@ -18,7 +18,7 @@ const pick = xs => xs[Math.floor(rnd() * xs.length)];
 const WORDS = ("אז בעצם אנחנו צריכים לסגור את התקציב של הרבעון הבא לפני סוף החודש ואני חושב שכדאי לדבר גם על הלוחות זמנים " +
   "של הפרויקט החדש כי יש לנו בעיה עם הספק בצפון והם לא עומדים בזמנים בכלל אני מציע שנקבע פגישה עם המנהל שלהם ביום שלישי " +
   "ונבקש תוכנית עבודה מסודרת עם אבני דרך ברורות בנוסף צריך לעדכן את הצוות על השינויים במערכת ולוודא שכולם עברו הדרכה " +
-  "מבחינת כוח אדם חסרים לנו שני מהנדסים ואני לא בטוח שנספיק לגייס עד הסוף של הרבעון").split(" ");
+  "מבחינת כוח אדם חסרים לנו שני מהנדסים ואני לא בטוח שנספיק לגייס עד הסוף של הרבעון אממ אה כאילו").split(" ");
 const sentence = n => Array.from({ length: n }, () => pick(WORDS)).join(" ");
 
 function makeLong() {
@@ -29,7 +29,7 @@ function makeLong() {
     const n = 5 + Math.floor(rnd() * 14), d = n * (0.28 + rnd() * 0.12);
     const text = sentence(n), toks = text.split(" ");
     let wt = t;
-    for (const w of toks) { const wd = d / n; words.push([+wt.toFixed(2), +(wt + wd * 0.9).toFixed(2), " " + w]); wt += wd; }
+    for (const w of toks) { const wd = d / n; words.push([+wt.toFixed(2), +(wt + wd * 0.9).toFixed(2), " " + w, rnd() < 0.04 ? +(0.15 + rnd() * 0.3).toFixed(2) : +(0.8 + rnd() * 0.2).toFixed(2)]); wt += wd; }
     segs.push([+t.toFixed(2), +(t + d).toFixed(2), text]); spk.push(k);
     t += d + 0.2 + rnd() * 1.5;
   }
@@ -68,7 +68,7 @@ let realJobs = {};   // id -> last real /api/job detail (for search + chat)
 
 const V2 = ["/api/voices", "/api/voices/enroll", "/api/voices/rename", "/api/voices/delete", "/api/speaker", "/api/vocab", "/api/fix",
   "/api/peaks", "/api/cuts", "/api/export-audio", "/api/export-audio-file", "/api/import-path", "/api/chat", "/api/chat/poll",
-  "/api/chat/clear", "/api/prompts", "/api/search"];
+  "/api/chat/clear", "/api/prompts", "/api/search", "/api/context", "/api/fillers"];
 
 function peaksFor(d, n) {
   const dur = d.duration || 1, out = Array.from({ length: n }, () => [0, 0]), segs = d.segments || [];
@@ -113,6 +113,15 @@ async function handle(path, q, opts) {
       return json({ duration: d.duration, peaks: peaksFor(d, n) });
     }
     case "/api/cuts": st(b.job).cuts = b.cuts; return json({ cuts: b.cuts });
+    case "/api/fillers": {   // the fake meeting only: same rule as the server (text + word times together)
+      if (b.job !== LONG_ID) return json({ error: "dev mock: fillers on the fake meeting only" }, 400);
+      const bare = t => String(t).replace(/[^\p{L}\p{N}_]/gu, ""), drop = new Set(b.words.map(bare)), D = LONG._detail;
+      let n = 0;
+      D.segments = D.segments.map(sg => { const toks = sg[2].split(" "), keep = toks.filter(t => !drop.has(bare(t))); n += toks.length - keep.length; return [sg[0], sg[1], keep.join(" ")]; });
+      D.words = D.words.filter(w => !drop.has(bare(w[2])));
+      return json({ removed: n, segments: D.segments });
+    }
+    case "/api/context": st(b.job).context = String(b.text || "").trim(); return json({ context: st(b.job).context });
     case "/api/export-audio": await wait(600); return json({ path: "C:\\dev\\hw2-out-ui\\export (ערוך).wav" });
     case "/api/import-path": return json({ error: "dev mock: import-path needs the shell" }, 400);
     case "/api/prompts": if (method === "POST") { M.prompts = b.prompts; return json({ ok: true }); } return json({ prompts: M.prompts });
@@ -146,7 +155,11 @@ async function handle(path, q, opts) {
 function patchJob(d) {
   const s = M.jobs[d.id] || {};
   if (s.fixes && d.segments) for (const [i, t] of Object.entries(s.fixes)) if (d.segments[i]) d.segments[i][2] = t;
-  for (const k of ["speakers", "cuts", "chat"]) if (s[k]) d[k] = s[k];
+  if (s.fixes && d.segments && d.words) for (const i of Object.keys(s.fixes)) {   // like vocab.retime_words: a fixed segment loses its confidence marks
+    const sg = d.segments[i]; if (!sg) continue;
+    d.words = d.words.map(w => { const m = (w[0] + w[1]) / 2; return m >= sg[0] - 0.05 && m <= sg[1] + 0.05 ? w.slice(0, 3) : w; });
+  }
+  for (const k of ["speakers", "cuts", "chat", "context"]) if (s[k] != null) d[k] = s[k];
   return d;
 }
 window.fetch = async (url, opts) => {

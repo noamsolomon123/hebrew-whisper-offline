@@ -388,3 +388,16 @@ def ai_test(h, q, body):
         return _err(h, 400, str(e))
     return h.send(200, {"text": text.strip()[:300], "model": model, "seconds": round(time.time() - t0, 1)})
 
+
+
+# ---- meeting background ("רקע"): the user's note on topic, people and terms; sent to the AI summary
+#   POST /api/context {job, text}   -> {context}
+@R.post("/api/context")
+def set_context(h, q, body):
+    b = body if isinstance(body, dict) else {}
+    job = C.jobs.get(b.get("job")) if isinstance(b.get("job"), str) else None
+    if not job:
+        return _err(h, 404, "not found")
+    job["context"] = str(b.get("text") or "").strip()[:2000]
+    C.touch()
+    return h.send(200, {"context": job["context"]})

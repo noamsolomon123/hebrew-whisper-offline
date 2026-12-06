@@ -16,11 +16,14 @@ export function renderSummary() {
   const head = `<div class="scope"><button class="tb ${r ? "solid" : "primary"}" id="sumRun" ${st === "running" || st === "queued" || S.model.model === "loading" ? "disabled" : ""}>${ic("spark")}<span>${r ? "סידור מחדש" : "סידור עם AI"}</span></button>
     <span class="grow"></span>${r ? `<button class="tb icon" id="sumCopy" title="העתקה" aria-label="העתקה">${ic("copy")}</button>
     <button class="tb" id="sumTxt">${ic("txt")}<span>TXT</span></button><button class="tb" id="sumDocx">${ic("word")}<span>Word</span></button>` : ""}</div>`;
+  const ctx = `<details class="ctxbox"${j.context || !r ? " open" : ""}><summary>רקע להקלטה${j.context ? "" : " <span class=\"meta\">(לא חובה)</span>"}</summary>
+    <textarea id="sumCtx" rows="3" placeholder="על מה ההקלטה, מי השתתף, שמות ומונחים. ה-AI ישתמש בזה כדי לסכם מדויק יותר">${esc(j.context || "")}</textarea>
+    <div class="hint">נשמר אוטומטית. כדי שישפיע על סיכום קיים: סידור מחדש.</div></details>`;
   if (st === "queued" || st === "running")
-    return void (pane.innerHTML = head + `<div class="state"><div class="spin"></div><b>${esc((pj && pj.ai_msg) || "מסדר…")}</b><div>gemma4 קורא את התמלול ומסדר אותו. בהקלטה ארוכה זה לוקח כמה דקות. אפשר להמשיך לעבוד.</div></div>`);
+    return void (pane.innerHTML = head + ctx + `<div class="state"><div class="spin"></div><b>${esc((pj && pj.ai_msg) || "מסדר…")}</b><div>gemma4 קורא את התמלול ומסדר אותו. בהקלטה ארוכה זה לוקח כמה דקות. אפשר להמשיך לעבוד.</div></div>`);
   if (st === "error")
-    return void (pane.innerHTML = head + `<div class="na"><b style="color:var(--err)">ה-AI לא הצליח</b>${esc((pj && pj.ai_error) || j.ai_error || "")}</div>`);
-  if (!r) return void (pane.innerHTML = head + `<div class="na"><b>עוד לא סודר</b>משימות, החלטות, נקודות עיקריות וציר זמן, מתוך התמלול (בלי החלקים החתוכים).</div>`);
+    return void (pane.innerHTML = head + ctx + `<div class="na"><b style="color:var(--err)">ה-AI לא הצליח</b>${esc((pj && pj.ai_error) || j.ai_error || "")}</div>`);
+  if (!r) return void (pane.innerHTML = head + ctx + `<div class="na"><b>עוד לא סודר</b>משימות, החלטות, נקודות עיקריות וציר זמן, מתוך התמלול (בלי החלקים החתוכים).</div>`);
   const card = (title, n, body) => body ? `<div class="card"><h3>${title}${n ? `<span class="n">${n}</span>` : ""}</h3>${body}</div>` : "";
   const list = xs => xs && xs.length ? `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const tasks = (r.tasks || []).length ? `<ul>${r.tasks.map((t, i) => {
@@ -30,7 +33,7 @@ export function renderSummary() {
   }).join("")}</ul>` : "";
   const tl = (r.timeline || []).length ? `<ul>${r.timeline.map(t => `<li>${t.time ? timeBtn(t.time) + " · " : ""}${esc(t.event)}</li>`).join("")}</ul>` : "";
   const topics = (r.topics || []).map(t => `<div><b>${esc(t.title)}</b> ${timeBtn(t.time)}${list(t.points)}</div>`).join("");
-  pane.innerHTML = head + `<div class="sum scroll" style="flex:1">${r.kind ? `<div class="kind">${esc(r.kind)}</div>` : ""}<h2>${esc(r.title || stem(j.name))}</h2>
+  pane.innerHTML = head + `<div class="sum scroll" style="flex:1">${ctx}${r.kind ? `<div class="kind">${esc(r.kind)}</div>` : ""}<h2>${esc(r.title || stem(j.name))}</h2>
     <div class="by">סודר ע"י ${esc(r.model || "AI")} · כדאי לבדוק מול התמלול</div>
     ${r.summary ? `<div class="summary">${esc(r.summary)}</div>` : ""}
     <div class="sumgrid">${card("משימות", (r.tasks || []).length, tasks)}${card("החלטות", (r.decisions || []).length, list(r.decisions))}
@@ -39,6 +42,7 @@ export function renderSummary() {
 }
 async function run() {
   const j = S.job; if (!j) return;
+  const ce = $("#sumCtx"); await (ce ? saveCtx(ce) : ctxSaving);   // the summary must see the latest background
   const body = cuts().length ? exportText(true) : "";
   try { await api.post("/api/ai?id=" + j.id, new Blob([body], { type: "text/plain;charset=utf-8" })); }
   catch (e) { return toast("ה-AI לא הופעל: " + e.message, true); }
@@ -60,6 +64,16 @@ pane.addEventListener("click", e => {
   const t = e.target.closest(".time[data-t]");
   if (t) emit("seek", +t.dataset.t, true);
 });
+let ctxSaving = Promise.resolve();
+function saveCtx(el) {
+  const j = S.job, text = el.value.trim();
+  if (!j || text === (j.context || "")) return ctxSaving;
+  j.context = text;
+  return (ctxSaving = api.post("/api/context", { job: j.id, text }).then(() => toast("הרקע נשמר"),
+    e => toast("הרקע לא נשמר: " + e.message, true)));
+}
+pane.addEventListener("focusout", e => { if (e.target.id === "sumCtx") saveCtx(e.target); });
+pane.addEventListener("keydown", e => { if (e.target.id === "sumCtx") e.stopPropagation(); });   // typing is not a shortcut
 pane.addEventListener("change", e => {
   const i = e.target.dataset.task; if (i == null || !S.job) return;
   const k = S.job.id + ":" + i; done[k] = e.target.checked;

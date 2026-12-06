@@ -87,10 +87,16 @@ $("#btnSettings").onclick = () => dialog({ title: "הגדרות", body: `
   <div class="muted">מנוע: ${S.model.model === "ready" ? (S.model.device === "cuda" ? "מוכן, כרטיס גרפי" : "מוכן, מעבד (איטי)") : S.model.model === "loading" ? "המודל נטען…" : "שגיאה"}</div>
   <label>תיקיית התוצאות</label><div class="row"><input type="text" readonly dir="ltr" value="${esc(U.outDir)}"><button class="tb solid" id="setFolder">${ic("folder")}<span>פתיחה</span></button></div>
   <label>מנוע AI (סיכום וצ'אט)</label><div class="row"><button class="tb solid" id="setAi">${ic("spark")}<span>בחירת מנוע / שרת בעבודה</span></button></div>
+  <label>תמלול</label><label class="check"><input type="checkbox" id="setDenoise" disabled> ניקוי רעשים לפני תמלול</label>
+  <div class="hint">להקלטות עם מזגן, מאוורר, רחש או זמזום. חל על תמלולים חדשים. הקובץ המקורי לא משתנה.</div>
   <label>פריסה</label><div class="row"><button class="tb solid" id="setLayout">איפוס גודל הפאנלים</button></div>`,
   buttons: [{ label: "סגירה" }],
   onOpen: d => {
     d.querySelector("#setAi").onclick = openAiEngine;
+    const dn = d.querySelector("#setDenoise");
+    api.get("/api/settings").then(s => { dn.checked = !!s.denoise; dn.disabled = false; }).catch(() => {});
+    dn.onchange = () => api.post("/api/settings", { denoise: dn.checked })
+      .then(() => toast(dn.checked ? "ניקוי רעשים יופעל בתמלולים הבאים" : "ניקוי רעשים כבוי"), e => toast("לא נשמר: " + e.message, true));
     d.querySelector("#setFolder").onclick = () => hwFetch("/api/open-folder");
     d.querySelector("#setLayout").onclick = () => { for (const k of ["lib", "side", "tl"]) localStorage.removeItem("hw.size." + k); location.reload(); };
   } });

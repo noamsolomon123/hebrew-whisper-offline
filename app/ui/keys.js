@@ -8,7 +8,7 @@ import { save } from "./project.js";
 import { renameJob, focusSearch, importFiles } from "./library.js";
 import { zoom, fit } from "./timeline.js";
 import { fixDialog } from "./textsel.js";
-import { T, startEdit } from "./transcript.js";
+import { T, startEdit, jumpLow } from "./transcript.js";
 
 export const KEYS = [
   ["רווח", "ניגון / עצירה"], ["Ctrl + רווח", "ניגון / עצירה גם בזמן הקלדה"],
@@ -16,7 +16,7 @@ export const KEYS = [
   ["← / →", "5 שניות אחורה / קדימה (Shift: שנייה)"],
   ["I / O", "נקודת כניסה / יציאה"], ["X", "סימון המשפט הנוכחי"], ["Delete", "חיתוך הקטע המסומן"],
   ["Ctrl + Delete", "השאר רק את הנבחר"], ["Ctrl + Z", "ביטול"], ["Ctrl + Shift + Z", "חזרה"],
-  ["+ / -  ·  \\", "התקרבות / התרחקות · כל ההקלטה"], ["Enter", "עריכת המשפט הנוכחי"], ["Ctrl + E", "תקן ולמד (על טקסט מסומן)"],
+  ["+ / -  ·  \\", "התקרבות / התרחקות · כל ההקלטה"], ["Enter", "עריכת המשפט הנוכחי"], ["N / Shift + N", "המילה הלא בטוחה הבאה / הקודמת"], ["Ctrl + E", "תקן ולמד (על טקסט מסומן)"],
   ["Ctrl + F", "חיפוש בתמלול"], ["Ctrl + H", "חיפוש והחלפה"], ["Ctrl + Shift + F", "חיפוש בכל הפגישות"],
   ["Ctrl + S", "שמירת הפרויקט"], ["Ctrl + O", "ייבוא קבצים"], ["F2", "שינוי שם ההקלטה"], ["Esc", "ביטול סימון / סגירה"]];
 export function showKeys() {
@@ -69,9 +69,12 @@ document.addEventListener("keydown", e => {
     case "Equal": case "NumpadAdd": return zoom(0.6);
     case "Minus": case "NumpadSubtract": return zoom(1 / 0.6);
     case "Backslash": return fit();
+    case "KeyN": return jumpLow(e.shiftKey ? -1 : 1);
     case "Enter": case "NumpadEnter": {
       if (onList) return;
-      const i = currentSeg(); if (i >= 0 && S.job.state === "done") { e.preventDefault(); T.userScroll = 0; startEdit(i); }
+      // just jumped to an uncertain word: edit its sentence (playback starts a second before it)
+      const lw = T.lowCur >= 0 && T.words[T.lowCur], i = lw && Math.abs(player.now() - lw[0]) < 8 ? lw[2] : currentSeg();
+      if (i >= 0 && S.job.state === "done") { e.preventDefault(); T.userScroll = 0; startEdit(i); }
       return;
     }
   }

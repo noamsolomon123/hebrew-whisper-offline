@@ -44,6 +44,7 @@ export async function keepOnly() {
   if (z < d - 0.01) out.push([z, d]);
   if (await apply([...cuts(), ...out], "נשאר רק הקטע הנבחר")) emit("seek", a);
 }
+export const addCuts = (ranges, label) => apply([...cuts(), ...ranges], label);   // undoable
 export async function uncut(c) { await apply(cuts().filter(x => !(x[0] === c[0] && x[1] === c[1])), "החיתוך בוטל"); }
 export async function undo() {
   if (!H.undo.length) return;
@@ -58,15 +59,15 @@ export async function redo() {
   paint();
 }
 
-export async function exportAudio(fmt) {
+export async function exportAudio(fmt, clean) {
   const j = S.job; if (!j || j.state !== "done") return;
   $("#tMsg").textContent = "מייצא שמע…";
   try {
-    const d = await api.post("/api/export-audio", { job: j.id, fmt });
+    const d = await api.post("/api/export-audio", { job: j.id, fmt, clean: !!clean });
     $("#tMsg").textContent = "";
     const f = d.fmt || fmt;   // no mp3 encoder -> the server wrote wav
-    const name = stem(j.name) + (cuts().length ? " - ערוך" : "") + "." + f;
-    await saveUrl("/api/export-audio-file?job=" + encodeURIComponent(j.id) + "&fmt=" + f, name);
+    const name = stem(j.name) + (clean ? " - נקי" : cuts().length ? " - ערוך" : "") + "." + f;
+    await saveUrl("/api/export-audio-file?job=" + encodeURIComponent(j.id) + "&fmt=" + f + (clean ? "&clean=1" : ""), name);
     toast(d.path ? "נשמר גם בתיקיית התוצאות" : "השמע יוצא");
   } catch (e) {
     $("#tMsg").textContent = "";
@@ -75,9 +76,12 @@ export async function exportAudio(fmt) {
 }
 $("#tExport").onclick = e => {
   const r = e.currentTarget.getBoundingClientRect();
-  menu(r.right, r.top - 90, [{ head: "ייצוא השמע בלי החלקים החתוכים" },
+  menu(r.right, r.top - 170, [{ head: "ייצוא השמע בלי החלקים החתוכים" },
     { label: "WAV (איכות מלאה)", icon: "download", fn: () => exportAudio("wav") },
-    { label: "MP3 (קובץ קטן)", icon: "download", fn: () => exportAudio("mp3") }]);
+    { label: "MP3 (קובץ קטן)", icon: "download", fn: () => exportAudio("mp3") },
+    { sep: true }, { head: "עם ניקוי רעשים (מזגן, מאוורר, רחש)" },
+    { label: "WAV נקי", icon: "download", fn: () => exportAudio("wav", true) },
+    { label: "MP3 נקי", icon: "download", fn: () => exportAudio("mp3", true) }]);
 };
 
 function paint() {

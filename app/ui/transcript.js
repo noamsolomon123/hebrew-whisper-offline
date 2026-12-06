@@ -7,7 +7,7 @@ import { S, on, emit, spkColor, spkName, spkDot, cutShare, selJob, loadJob } fro
 import { now, playing, ready } from "./player.js";
 
 const body = $("#txBody");
-export const T = { words: [], wEls: [], segEls: [], segWords: [], cur: -1, curSeg: -1, userScroll: 0, key: "", editing: -1 };
+export const T = { words: [], wEls: [], segEls: [], segWords: [], cur: -1, curSeg: -1, userScroll: 0, key: "", editing: -1, lowCur: -1, editHadLow: false };
 
 /* ---- words per segment: real word times when they match the text, else spread over the segment ---- */
 function wordsFor(j) {
@@ -20,7 +20,7 @@ function wordsFor(j) {
     const mine = [];
     while (p < W.length && W[p][0] < z + 0.05) { mine.push(W[p]); p++; }
     const real = mine.length === toks.length && mine.length > 0;
-    if (real) out.push({ real: true, w: mine.map((m, k) => [m[0], m[1], toks[k]]) });
+    if (real) out.push({ real: true, w: mine.map((m, k) => [m[0], m[1], toks[k], m[3]]) });   // m[3]: confidence 0-1
     else {   // even spread by length: good enough to click, too rough to highlight word by word
       const total = toks.reduce((n, t) => n + t.length + 1, 0) || 1;
       let t = a;
@@ -31,6 +31,29 @@ function wordsFor(j) {
 }
 
 /* ---- render ---- */
+/* ---- uncertain words: the model's own confidence per word; N / Shift+N walk them, Enter fixes ---- */
+const LOW = 0.5;
+const isLow = el => el.classList.contains("lowc") && !el.closest(".seg.cut");
+function paintLow() {
+  const n = T.wEls.filter(isLow).length, b = $("#btnLow");
+  b.hidden = !n;
+  $("#lowN").textContent = n === 1 ? "מילה אחת לא בטוחה" : n + " מילים לא בטוחות";
+}
+export function jumpLow(dir = 1) {
+  const ks = []; T.wEls.forEach((el, k) => { if (isLow(el)) ks.push(k); });
+  if (!ks.length) return toast("אין מילים לא בטוחות");
+  const base = T.lowCur >= 0 ? T.lowCur : T.cur >= 0 ? T.cur : dir > 0 ? -1 : Infinity;
+  const k = dir > 0 ? (ks.find(x => x > base) ?? ks[0]) : ([...ks].reverse().find(x => x < base) ?? ks[ks.length - 1]);
+  T.wEls[T.lowCur]?.classList.remove("curlow");
+  T.lowCur = k; T.wEls[k].classList.add("curlow");
+  const r = T.wEls[k].getBoundingClientRect(), b = body.getBoundingClientRect();
+  if (r.top < b.top + 30 || r.bottom > b.bottom - 60) body.scrollTo({ top: body.scrollTop + r.top - b.top - b.height * .35 });
+  T.userScroll = Date.now();   // keep the word in view while the audio plays up to it
+  emit("seek", Math.max(0, T.words[k][0] - 1), true);   // play from a second before the word
+  $("#lowN").textContent = `${ks.indexOf(k) + 1} / ${ks.length} לא בטוחות`;
+}
+$("#btnLow").onclick = e => jumpLow(e.shiftKey ? -1 : 1);
+
 export function segText(i) { return T.segWords[i] ? T.segWords[i].w.map(w => w[2]).join(" ") : ""; }
 export function render(force) {
   const j = S.job, pj = selJob();
@@ -38,7 +61,7 @@ export function render(force) {
   if (!force && key === T.key) return;
   T.key = key; T.cur = T.curSeg = -1; T.editing = -1;
   $("#txTools").hidden = !(j && (j.segments || []).length);
-  if (!j || !(j.segments || []).length) { T.segWords = []; T.wEls = []; T.segEls = []; T.words = []; return emptyState(pj); }
+  if (!j || !(j.segments || []).length) { T.segWords = []; T.wEls = []; T.segEls = []; T.words = []; $("#btnLow").hidden = true; return emptyState(pj); }
   T.segWords = wordsFor(j);
   const segs = j.segments, spk = j.spk, multi = spk && new Set(spk).size > 1;
   let html = j.edited ? `<div class="legacy">${ic("txt")}<span>להקלטה הזאת יש גם נוסח שתוקן ידנית בגרסה הקודמת של התוכנה.</span><button class="tb" data-legacy>הצגה</button></div>` : "";
@@ -51,7 +74,7 @@ export function render(force) {
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;
     for (let s = i; s <= e; s++) {
       const sw = T.segWords[s];
-      html += `<span class="seg${sw.real ? "" : " rough"}" data-i="${s}">` + sw.w.map(w => `<span class="w">${esc(w[2])}</span>`).join(" ") + "</span> ";
+      html += `<span class="seg${sw.real ? "" : " rough"}" data-i="${s}">` + sw.w.map(w => `<span class="w${w[3] != null && w[3] < LOW ? " lowc" : ""}">${esc(w[2])}</span>`).join(" ") + "</span> ";
     }
     html += (e === segs.length - 1 && j.state === "running" ? '<span class="live-cursor"></span>' : "") + "</div></div>";
     i = e + 1;
@@ -62,6 +85,7 @@ export function render(force) {
   T.wEls = []; T.words = [];
   T.segEls.forEach((el, s) => { const ws = el.querySelectorAll(".w"); T.segWords[s].w.forEach((w, k) => { T.words.push([w[0], w[1], s, T.segWords[s].real]); T.wEls.push(ws[k]); }); });
   markCuts();
+  T.lowCur = -1; paintLow();
   if (j.state === "running" && atBottom) body.scrollTop = body.scrollHeight; else body.scrollTop = keepScroll;
   emit("rendered");
 }
@@ -155,7 +179,7 @@ body.addEventListener("dblclick", e => {
 export function startEdit(i) {
   if (T.editing >= 0) commitEdit();
   const el = T.segEls[i]; if (!el) return;
-  T.editing = i;
+  T.editing = i; T.editHadLow = !!el.querySelector(".lowc");
   el.classList.add("editing");
   el.textContent = segText(i);
   el.contentEditable = "plaintext-only";
@@ -174,21 +198,28 @@ async function commitEdit() {
   const i = T.editing; if (i < 0) return;
   const el = T.segEls[i], text = el.textContent.replace(/\s+/g, " ").trim();
   T.editing = -1; el.contentEditable = "false"; el.classList.remove("editing");
-  if (!text || text === segText(i)) return render(true);
-  await fixSegment(i, text, false);
+  if (!text) return render(true);
+  const same = text === segText(i);
+  if (same && !T.editHadLow) return render(true);
+  // unchanged text with uncertain words = "checked, it was right"; then on to the next uncertain word
+  const ok = await fixSegment(i, text, false, same);
+  if (ok && T.editHadLow) setTimeout(() => jumpLow(1), 0);
 }
-export async function fixSegment(i, text, learn) {
-  const j = S.job, old = j.segments[i][2];
-  j.segments[i][2] = text; T.key = ""; render(true);
+export async function fixSegment(i, text, learn, checked) {
+  const j = S.job, old = j.segments[i][2], oldWords = j.words;
+  const [a, z] = j.segments[i];
+  j.segments[i][2] = text;
+  if (j.words) j.words = j.words.map(w => { const m = (w[0] + w[1]) / 2; return m >= a - 0.05 && m <= z + 0.05 ? w.slice(0, 3) : w; });   // fixed = checked (server does the same)
+  T.key = ""; render(true);
   T.segEls[i]?.classList.add("fixed");
   try {
     await api.post("/api/fix", { job: j.id, seg: i, text, learn: !!learn });
-    toast(learn ? "תוקן. התיקון יוחל אוטומטית גם בתמלולים הבאים" : "נשמר");
+    toast(learn ? "תוקן. התיקון יוחל אוטומטית גם בתמלולים הבאים" : checked ? "סומן כנבדק" : "נשמר");
     emit("vocab-changed");
     loadJob(true);
     return true;
   } catch (e) {
-    j.segments[i][2] = old; T.key = ""; render(true);
+    j.segments[i][2] = old; j.words = oldWords; T.key = ""; render(true);
     toast(isNA(e) ? "תיקון טקסט עוד לא זמין בגרסה הזאת של המנוע" : "התיקון לא נשמר: " + e.message, true);
     return false;
   }
