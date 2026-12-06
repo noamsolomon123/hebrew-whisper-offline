@@ -72,6 +72,24 @@ if (-not $Base) {
     }
   }
   $older = @($cands | Where-Object { (VKey $_) -lt (VKey $ver) } | Sort-Object { VKey $_ } -Unique)
+  if ($older.Count -eq 0) {
+    # A bundle built before 1.1.0 left no copy in build\releases, but its own file list is still in
+    # build\HebrewWhisper (the bundle that went to the offline PC): adopt it as the base, before
+    # prepare.ps1 below replaces that bundle. No app\version.py there = 1.0.0.
+    $oldBundleMan = Join-Path $buildDir 'HebrewWhisper\manifest.sha256'
+    if (Test-Path -LiteralPath $oldBundleMan) {
+      $bv = '1.0.0'
+      $bvf = Join-Path $buildDir 'HebrewWhisper\app\version.py'
+      if ((Test-Path -LiteralPath $bvf) -and ([System.IO.File]::ReadAllText($bvf) -match 'VERSION\s*=\s*"([0-9.]+)"')) { $bv = $Matches[1] }
+      if ((VKey $bv) -lt (VKey $ver)) {
+        $relB = Join-Path $buildDir 'releases'
+        New-Item -ItemType Directory -Force -Path $relB | Out-Null
+        Copy-Item -LiteralPath $oldBundleMan -Destination (Join-Path $relB "$bv.manifest.sha256") -Force
+        Write-Host "  base = the bundle already built here (version $bv), saved as build\releases\$bv.manifest.sha256"
+        $older = @($bv)
+      }
+    }
+  }
   if ($older.Count -eq 0) { Fail "no release older than $ver in build\releases or releases\ (pass -Base)" }
   $Base = $older[-1]
 }
