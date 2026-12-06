@@ -1,6 +1,6 @@
 // Resizable panels (sizes remembered) + side panel tabs.
 import { $, $$ } from "./util.js";
-import { emit } from "./store.js";
+import { emit, on } from "./store.js";
 
 const root = document.documentElement;
 const SIZES = { lib: ["--lib-w", 200, 480, 270], side: ["--side-w", 280, 700, 380], tl: ["--tl-h", 120, 520, 210] };
@@ -27,7 +27,7 @@ for (const sp of $$(".split")) {
   });
 }
 
-const PANES = { chat: "#sideChat", summary: "#sideSummary", speakers: "#sideSpeakers", vocab: "#sideVocab" };
+const PANES = { chat: "#sideChat", speakers: "#sideSpeakers", vocab: "#sideVocab" };
 export function showTab(name) {
   for (const b of $$("#side .tab")) { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", b.dataset.tab === name); }
   for (const [k, sel] of Object.entries(PANES)) $(sel).hidden = k !== name;
@@ -36,3 +36,14 @@ export function showTab(name) {
 }
 $("#side .tabs").addEventListener("click", e => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab); });
 showTab(PANES[localStorage.getItem("hw.tab")] ? localStorage.getItem("hw.tab") : "chat");
+
+// Center panel: "סיכום" (default) or "תמלול". Search hits and find switch to the transcript.
+export function setView(v) {
+  $("#tx").classList.toggle("sumview", v === "sum");
+  for (const b of $$("#viewSw button")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); }
+  localStorage.setItem("hw.view", v);
+  emit("layout");
+}
+$("#viewSw").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
+on("view", setView);
+setView(localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");

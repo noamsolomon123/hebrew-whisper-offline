@@ -2,7 +2,7 @@
 // (no DOM changes), replace goes through /api/fix per segment (not learned).
 import { $, toast } from "./util.js";
 import { api, isNA } from "./api.js";
-import { S, on, loadJob } from "./store.js";
+import { S, on, emit, loadJob } from "./store.js";
 import { T, segText, render } from "./transcript.js";
 
 const F = { hits: [], i: -1, q: "" };   // hits: [{seg, off}]
@@ -11,6 +11,7 @@ const bar = $("#find"), fq = $("#fq"), fr = $("#fr");
 
 export function openFind(replace) {
   if (!S.job || !(S.job.segments || []).length) return;
+  emit("view", "tx");
   bar.hidden = false;
   const editable = S.job.state === "done";
   for (const id of ["#fr", "#fRep", "#fRepAll"]) $(id).hidden = !editable;

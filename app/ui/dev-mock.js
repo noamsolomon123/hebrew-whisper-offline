@@ -34,7 +34,14 @@ function makeLong() {
     t += d + 0.2 + rnd() * 1.5;
   }
   return { id: LONG_ID, name: "ישיבת הנהלה שבועית (שעה, דמו).wav", size: 115200000, state: "done", progress: 100, error: null,
-    duration: 3600, seconds: 412, device: "cuda", out: "C:\\dev\\hw2-out-ui\\ישיבת הנהלה", ai_state: null, ai: null, edited: null,
+    duration: 3600, seconds: 412, device: "cuda", out: "C:\\dev\\hw2-out-ui\\ישיבת הנהלה", ai_state: "done", ai: { kind: "ישיבת עבודה", title: "ישיבת הנהלה - תקציב וגיוס", model: "gemma4:26b",
+      summary: "הוחלט לסגור את תקציב הרבעון עד סוף החודש ולגייס שני מהנדסים. נקבעה פגישה עם הספק בצפון.",
+      tasks: [{ task: "תוכנית עבודה מעודכנת עם אבני דרך", owner: "דנה כהן", due: "יום חמישי", priority: "גבוהה", time: "12:40" },
+        { task: "גיוס שני מהנדסים", owner: "יוסי לוי", due: "הישיבה הבאה", time: "31:05" }],
+      decisions: ["תקציב הרבעון ייסגר עד סוף החודש", "פגישה עם מנהל הספק בצפון ביום שלישי"],
+      key_points: ["עיכוב של שבועיים בפרויקט הצפון", "חסרים שני מהנדסים בצוות"],
+      timeline: [{ time: "0:30", event: "פתיחה וסקירת סטטוס" }, { time: "12:40", event: "דיון בתקציב" }, { time: "31:05", event: "גיוס" }],
+      open_questions: ["האם להאריך את החוזה עם הספק?"] }, edited: null,
     done_tasks: [], phase: null, created: Date.now() / 1000 - 3600 * 5, has_audio: true, speakers: 4,
     text: segs.slice(0, 40).map(s => s[2]).join(" "),
     _detail: { segments: segs, spk, words, speakers: { "0": { name: "דנה כהן", voice: "v1", score: 0.86 }, "1": { name: "יוסי לוי", voice: "v2", score: 0.74 } }, cuts: [[600, 660], [1800, 1830]], chat: [] } };

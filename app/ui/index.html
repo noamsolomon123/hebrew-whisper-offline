@@ -46,9 +46,13 @@
   </aside>
   <div class="split v" data-split="lib" role="separator" aria-orientation="vertical"></div>
 
-  <!-- center: transcript -->
-  <section id="tx" class="panel" aria-label="תמלול">
+  <!-- center: summary (tasks, decisions...) or transcript -->
+  <section id="tx" class="panel" aria-label="סיכום ותמלול">
     <div class="ph">
+      <span class="seg-ctl" id="viewSw" role="tablist">
+        <button data-view="sum" role="tab" title="סיכום, משימות, החלטות, ציר זמן">סיכום</button>
+        <button data-view="tx" role="tab" title="התמלול המלא">תמלול</button>
+      </span>
       <span id="txTitle" class="ttl" title="שינוי שם (F2)">—</span>
       <span id="txMeta" class="meta"></span>
       <span class="grow"></span>
@@ -72,6 +76,7 @@
       <button id="fClose" class="tb icon" title="סגירה (Esc)" aria-label="סגירת החיפוש"><i data-ic="x"></i></button>
     </div>
     <div id="txBody" class="pb scroll" tabindex="-1"></div>
+    <div id="txSummary" class="tabpane"></div>
     <div id="selPop" class="selpop" hidden>
       <button id="selFix" class="tb"><i data-ic="edit"></i><span>תקן ולמד</span></button>
       <button id="selCut" class="tb" title="חיתוך הקטע (Delete)"><i data-ic="cut"></i><span>חיתוך</span></button>
@@ -84,12 +89,10 @@
   <aside id="side" class="panel" aria-label="AI, דוברים ומילון">
     <div class="ph tabs" role="tablist">
       <button class="tab on" data-tab="chat" role="tab"><i data-ic="spark"></i>AI</button>
-      <button class="tab" data-tab="summary" role="tab">סיכום מסודר</button>
       <button class="tab" data-tab="speakers" role="tab">דוברים</button>
       <button class="tab" data-tab="vocab" role="tab">מילון</button>
     </div>
     <div id="sideChat" class="tabpane"></div>
-    <div id="sideSummary" class="tabpane" hidden></div>
     <div id="sideSpeakers" class="tabpane scroll" hidden></div>
     <div id="sideVocab" class="tabpane scroll" hidden></div>
   </aside>

@@ -69,6 +69,7 @@ export async function loadJob(force) {
   finally { if (loading === key) loading = null; }
 }
 export function selectJob(id, at) {
+  if (at != null) emit("view", "tx");
   if (id === S.sel && S.job) { if (at != null) emit("seek", at); return; }
   S.sel = id; S.job = null; S.jobKey = ""; S.inPt = S.outPt = null;
   emit("select");

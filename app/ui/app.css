@@ -176,6 +176,13 @@ input[type=text]:focus, input[type=search]:focus, textarea:focus { border-color:
 .tag button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 3px; }
 .hint { color: var(--dim); font-size: 12px; line-height: 1.5; margin: 6px 0 0; }
 
+/* center view switch: summary or transcript */
+#tx.sumview #txBody, #tx.sumview #txTools, #tx.sumview #find, #tx.sumview #selPop, #tx:not(.sumview) #txSummary { display: none !important; }
+#viewSw { margin-inline-end: 8px; }
+#txSummary .sum { padding: 16px 24px; }
+#txSummary .sumgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; align-items: start; }
+#txSummary .card { margin: 0; }
+
 /* structured summary (1.1.0 "סיכום AI") */
 .sum { padding: 12px; }
 .sum h2 { margin: 0 0 4px; font-size: 16px; }

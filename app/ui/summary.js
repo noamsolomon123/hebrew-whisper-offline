@@ -1,10 +1,10 @@
-// "סיכום מסודר": the 1.1.0 structured AI summary (tasks, decisions, timeline...), kept as its own tab.
+// The structured AI summary (tasks, decisions, timeline...): the "סיכום" view of the center panel.
 import { $, esc, ic, toast, copyText, stem } from "./util.js";
 import { api, hwFetch, saveBlob } from "./api.js";
 import { S, on, emit, cuts, selJob } from "./store.js";
 import { exportText } from "./transcript.js";
 
-const pane = $("#sideSummary");
+const pane = $("#txSummary");
 const done = {};   // "jobid:i" -> bool (ticked here before the server echoes it)
 const parseT = s => { const p = String(s || "").trim().split(":").map(Number); return p.length < 2 || p.some(isNaN) ? null : p.reduce((a, v) => a * 60 + v, 0); };
 const timeBtn = t => t ? (parseT(t) != null ? `<button class="time" data-t="${parseT(t)}" title="ניגון מנקודה זו">${esc(t)}</button>` : `<span class="time">${esc(t)}</span>`) : "";
@@ -33,9 +33,9 @@ export function renderSummary() {
   pane.innerHTML = head + `<div class="sum scroll" style="flex:1">${r.kind ? `<div class="kind">${esc(r.kind)}</div>` : ""}<h2>${esc(r.title || stem(j.name))}</h2>
     <div class="by">סודר ע"י ${esc(r.model || "AI")} · כדאי לבדוק מול התמלול</div>
     ${r.summary ? `<div class="summary">${esc(r.summary)}</div>` : ""}
-    ${card("משימות", (r.tasks || []).length, tasks)}${card("החלטות", (r.decisions || []).length, list(r.decisions))}
+    <div class="sumgrid">${card("משימות", (r.tasks || []).length, tasks)}${card("החלטות", (r.decisions || []).length, list(r.decisions))}
     ${card("נקודות עיקריות", (r.key_points || []).length, list(r.key_points))}${card("ציר זמן", (r.timeline || []).length, tl)}
-    ${card("נושאים", (r.topics || []).length, topics)}${card("שאלות פתוחות", (r.open_questions || []).length, list(r.open_questions))}</div>`;
+    ${card("נושאים", (r.topics || []).length, topics)}${card("שאלות פתוחות", (r.open_questions || []).length, list(r.open_questions))}</div></div>`;
 }
 async function run() {
   const j = S.job; if (!j) return;
