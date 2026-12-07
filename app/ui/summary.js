@@ -5,6 +5,7 @@ import { S, on, emit, cuts, selJob } from "./store.js";
 import { exportText } from "./transcript.js";
 
 const pane = $("#txSummary");
+let seenSt = { id: null, wait: false };   // wait: AI was working; the next result shown "lands" (staggered cards)
 const done = {};   // "jobid:i" -> bool (ticked here before the server echoes it)
 const parseT = s => { const p = String(s || "").trim().split(":").map(Number); return p.length < 2 || p.some(isNaN) ? null : p.reduce((a, v) => a * 60 + v, 0); };
 const timeBtn = t => t ? (parseT(t) != null ? `<button class="time" data-t="${parseT(t)}" title="ניגון מנקודה זו">${esc(t)}</button>` : `<span class="time">${esc(t)}</span>`) : "";
@@ -12,28 +13,43 @@ const timeBtn = t => t ? (parseT(t) != null ? `<button class="time" data-t="${pa
 export function renderSummary() {
   const j = S.job, pj = selJob();
   if (!j || j.state !== "done") { pane.innerHTML = `<div class="na"><b>${j ? "הסיכום זמין בסוף התמלול" : "בחרו פגישה"}</b></div>`; return; }
-  const st = (pj && pj.ai_state) || j.ai_state, r = j.ai;
+  let st = (pj && pj.ai_state) || j.ai_state;
+  const r = j.ai, busy = x => x === "running" || x === "queued";
+  if (st === "done" && busy(j.ai_state)) st = j.ai_state;   // the new result is not loaded yet: keep waiting, don't flash the old one
+  const fresh = seenSt.id !== j.id, wait = !fresh && seenSt.wait;
+  const landing = !!r && wait && !busy(st) && st !== "error";
+  seenSt = { id: j.id, wait: busy(st) || (wait && !r && st !== "error") };
   const head = `<div class="scope"><button class="tb ${r ? "solid" : "primary"}" id="sumRun" ${st === "running" || st === "queued" || S.model.model === "loading" ? "disabled" : ""}>${ic("spark")}<span>${r ? "סידור מחדש" : "סידור עם AI"}</span></button>
     <span class="grow"></span>${r ? `<button class="tb icon" id="sumCopy" title="העתקה" aria-label="העתקה">${ic("copy")}</button>
     <button class="tb" id="sumTxt">${ic("txt")}<span>TXT</span></button><button class="tb" id="sumDocx">${ic("word")}<span>Word</span></button>` : ""}</div>`;
   const ctx = `<details class="ctxbox"${j.context || !r ? " open" : ""}><summary>רקע להקלטה${j.context ? "" : " <span class=\"meta\">(לא חובה)</span>"}</summary>
     <textarea id="sumCtx" rows="3" placeholder="על מה ההקלטה, מי השתתף, שמות ומונחים. ה-AI ישתמש בזה כדי לסכם מדויק יותר">${esc(j.context || "")}</textarea>
     <div class="hint">נשמר אוטומטית. כדי שישפיע על סיכום קיים: סידור מחדש.</div></details>`;
-  if (st === "queued" || st === "running")
-    return void (pane.innerHTML = head + ctx + `<div class="state"><div class="spin"></div><b>${esc((pj && pj.ai_msg) || "מסדר…")}</b><div>gemma4 קורא את התמלול ומסדר אותו. בהקלטה ארוכה זה לוקח כמה דקות. אפשר להמשיך לעבוד.</div></div>`);
+  if (st === "queued" || st === "running") {
+    const msg = esc((pj && pj.ai_msg) || (st === "queued" ? "ממתין בתור…" : "מסדר…")), w = pane.querySelector(".aiwait");
+    if (w && w.dataset.job === j.id) { w.querySelector(".aiw-msg").innerHTML = msg; return; }   // keep the shimmer running, only the line changes
+    const line = (w, h) => `<i class="sk" style="width:${w}%${h ? ";height:" + h + "px" : ""}"></i>`;
+    const skCard = (i, ws) => `<div class="sk-card" style="--i:${i}">${line(28, 12)}${ws.map(x => line(x)).join("")}</div>`;
+    return void (pane.innerHTML = head + ctx + `<div class="aiwait" data-job="${esc(j.id)}" aria-busy="true">
+      <div class="aiw-head"><i class="aiw-ic">${ic("spark")}</i><b class="aiw-msg">${msg}</b></div>
+      <div class="aiw-sub">gemma4 קורא את התמלול ומסדר אותו. בהקלטה ארוכה זה לוקח כמה דקות. אפשר להמשיך לעבוד.</div>
+      <div class="sk-sum">${line(36, 18)}${line(22, 10)}<div class="sk-block">${line(92)}${line(84)}${line(58)}</div></div>
+      <div class="sk-grid">${skCard(0, [88, 72, 80])}${skCard(1, [76, 64])}${skCard(2, [82, 90, 60])}${skCard(3, [70, 78])}</div></div>`);
+  }
   if (st === "error")
     return void (pane.innerHTML = head + ctx + `<div class="na"><b style="color:var(--err)">ה-AI לא הצליח</b>${esc((pj && pj.ai_error) || j.ai_error || "")}</div>`);
   if (!r) return void (pane.innerHTML = head + ctx + `<div class="na"><b>עוד לא סודר</b>משימות, החלטות, נקודות עיקריות וציר זמן, מתוך התמלול (בלי החלקים החתוכים).</div>`);
-  const card = (title, n, body) => body ? `<div class="card"><h3>${title}${n ? `<span class="n">${n}</span>` : ""}</h3>${body}</div>` : "";
+  let ci = 0;
+  const card = (title, n, body) => body ? `<div class="card" style="--i:${ci++}"><h3>${title}${n ? `<span class="n">${n}</span>` : ""}</h3>${body}</div>` : "";
   const list = xs => xs && xs.length ? `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const tasks = (r.tasks || []).length ? `<ul>${r.tasks.map((t, i) => {
     const k = j.id + ":" + i, d = k in done ? done[k] : (j.done_tasks || []).includes(i);
     const chips = [t.priority === "גבוהה" && `<span class="hot">דחוף</span>`, t.owner && `<span>${esc(t.owner)}</span>`, t.due && `<span>עד ${esc(t.due)}</span>`, timeBtn(t.time)].filter(Boolean).join(" · ");
-    return `<li class="task${d ? " doneT" : ""}"><input type="checkbox" data-task="${i}"${d ? " checked" : ""} aria-label="בוצע"><div><div class="tt">${esc(t.task)}</div>${chips ? `<div class="tchips">${chips}</div>` : ""}</div></li>`;
+    return `<li class="task${d ? " doneT" : ""}"><input type="checkbox" data-task="${i}"${d ? " checked" : ""} aria-label="בוצע"><div><div class="tt"><span class="ttx">${esc(t.task)}</span></div>${chips ? `<div class="tchips">${chips}</div>` : ""}</div></li>`;
   }).join("")}</ul>` : "";
   const tl = (r.timeline || []).length ? `<ul>${r.timeline.map(t => `<li>${t.time ? timeBtn(t.time) + " · " : ""}${esc(t.event)}</li>`).join("")}</ul>` : "";
   const topics = (r.topics || []).map(t => `<div><b>${esc(t.title)}</b> ${timeBtn(t.time)}${list(t.points)}</div>`).join("");
-  pane.innerHTML = head + `<div class="sum scroll" style="flex:1">${ctx}${r.kind ? `<div class="kind">${esc(r.kind)}</div>` : ""}<h2>${esc(r.title || stem(j.name))}</h2>
+  pane.innerHTML = head + `<div class="sum scroll${landing ? " land" : fresh ? " soft" : ""}" style="flex:1">${ctx}${r.kind ? `<div class="kind">${esc(r.kind)}</div>` : ""}<h2>${esc(r.title || stem(j.name))}</h2>
     <div class="by">סודר ע"י ${esc(r.model || "AI")} · כדאי לבדוק מול התמלול</div>
     ${r.summary ? `<div class="summary">${esc(r.summary)}</div>` : ""}
     <div class="sumgrid">${card("משימות", (r.tasks || []).length, tasks)}${card("החלטות", (r.decisions || []).length, list(r.decisions))}

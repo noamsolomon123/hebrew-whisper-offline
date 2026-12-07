@@ -4,9 +4,11 @@ import { $, esc, ic, toast, dialog, copyText, fmtTime, stem } from "./util.js";
 import { api, isNA, saveText } from "./api.js";
 import { S, on, emit } from "./store.js";
 import { openProject } from "./project.js";
+import { smooth } from "./motion-content.js";
 
 const pane = $("#sideChat");
-const C = { scope: localStorage.getItem("hw.chatScope") || "job", all: [], pending: null, prompts: null, promptsNA: false, chatNA: false, jobFor: null, local: [] };
+const C = { scope: localStorage.getItem("hw.chatScope") || "job", all: [], pending: null, prompts: null, promptsNA: false, chatNA: false, jobFor: null, local: [],
+  shown: { key: "", n: 0 }, justDone: null };   // shown: messages already on screen (only new ones slide in)
 
 pane.innerHTML = `
   <div class="scope"><div class="seg-ctl" role="radiogroup" aria-label="על מה שואלים">
@@ -43,18 +45,24 @@ export function renderChat() {
   } else if (!ready) {
     msgs.innerHTML = `<div class="na"><b>${S.job ? "הצ'אט ייפתח בסוף התמלול" : "בחרו פגישה"}</b>${S.job ? "" : 'או עברו ל"כל הפגישות" כדי לשאול על כולן.'}</div>`;
   } else if (!thread().length) {
+    C.shown = { key: C.scope + ":" + (all ? "" : C.jobFor), n: 0 };
     msgs.innerHTML = `<div class="na"><b>${all ? "שאלה על כל הפגישות" : "שאלה על הפגישה"}</b>${all ? "התשובה מפנה לפגישה ולזמן המדויק." : "התשובה מבוססת רק על התמלול, בלי החלקים החתוכים. אפשר גם לבחור הנחיה מוכנה למטה."}</div>`;
   } else {
-    msgs.innerHTML = thread().map((m, k) => {
-      const srcs = (m.sources || []).map((s, i) => `<button class="src" data-src="${k}:${i}" title="פתיחת הפגישה בנקודה הזאת">${esc(stem(s.name || "פגישה"))} · ${fmtTime(s.start)}</button>`).join("");
-      const body = m.role === "assistant" && !m.text && !m.error ? '<div class="spin" style="width:14px;height:14px"></div>' : fmtMsg(m.text || "", all);
+    const th = thread(), key = C.scope + ":" + (all ? "" : C.jobFor), from = C.shown.key === key ? C.shown.n : th.length;
+    const grew = th.length > from;
+    C.shown = { key, n: th.length };
+    msgs.innerHTML = th.map((m, k) => {
+      const srcs = (m.sources || []).map((s, i) => `<button class="src" data-src="${k}:${i}" style="--i:${i}" title="פתיחת הפגישה בנקודה הזאת">${esc(stem(s.name || "פגישה"))} · ${fmtTime(s.start)}</button>`).join("");
+      const body = m.role === "assistant" && !m.text && !m.error ? '<div class="think" role="status"><i></i><i></i><i></i><span>חושב…</span></div>' : fmtMsg(m.text || "", all);
       const acts = m.role === "assistant" && m.text && !m.pending ? `<div class="acts">
           <button class="tb icon" data-copy="${k}" title="העתקה" aria-label="העתקה">${ic("copy")}</button>
           <button class="tb" data-save="${k}:txt" title="שמירה כ-TXT">${ic("txt")}<span>TXT</span></button>
           <button class="tb" data-save="${k}:docx" title="שמירה כ-Word">${ic("word")}<span>Word</span></button></div>` : "";
-      return `<div class="msg ${m.role}${m.error ? " err" : ""}">${body}${m.error ? `<div>${esc(m.error)}</div>` : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}${acts}</div>`;
+      const cls = (k >= from ? " in" : "") + (m === C.justDone ? " landed" : "");
+      return `<div class="msg ${m.role}${m.error ? " err" : ""}${cls}" style="--i:${Math.max(0, k - from)}">${body}${m.error ? `<div>${esc(m.error)}</div>` : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}${acts}</div>`;
     }).join("");
-    msgs.scrollTop = msgs.scrollHeight;
+    C.justDone = null;
+    if (grew) msgs.scrollTo({ top: msgs.scrollHeight, behavior: smooth() }); else msgs.scrollTop = msgs.scrollHeight;
   }
   renderChips();
 }
@@ -89,7 +97,7 @@ export async function send(text) {
     if (isNA(e)) { C.chatNA = true; th.splice(-2, 2); }
     else ans.error = "ה-AI לא ענה: " + (e.message || "שגיאה");
   }
-  ans.pending = false; C.pending = null; renderChat();
+  ans.pending = false; C.pending = null; C.justDone = ans; renderChat();
 }
 async function follow(id, ans) {
   let fails = 0;
@@ -108,8 +116,10 @@ async function follow(id, ans) {
 function paintStreaming(ans) {   // cheap update of the growing answer only
   const el = msgs.lastElementChild;
   if (!el || !el.classList.contains("assistant")) return renderChat();
-  el.innerHTML = fmtMsg(ans.text, C.scope === "all");
-  msgs.scrollTop = msgs.scrollHeight;
+  const first = !el.classList.contains("streaming");
+  el.classList.add("streaming");
+  el.innerHTML = fmtMsg(ans.text, C.scope === "all") + '<span class="caret" aria-hidden="true"></span>';
+  if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 160) msgs.scrollTo({ top: msgs.scrollHeight, behavior: first ? "auto" : smooth() });
 }
 
 /* ---- prompts editor ---- */
