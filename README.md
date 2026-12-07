@@ -31,6 +31,9 @@ Speakers: `model-diar\speaker.onnx` (3D-Speaker CAM++, sherpa-onnx 2.0.3).
   1.1.0 -> 2.0.0 (~195 MB zip: Electron, sherpa-onnx, speaker model, app): same button in 1.1.0. The installer
   closes the old Edge window, points the shortcuts at `shell\HebrewWhisper.exe` and opens the new app.
   The AI chat uses AutoPoint's Ollama: `gemma4:26b` must already be installed there for the big model.
+  Missing there? blackberry: double-click `GET-AI-MODEL.bat` (finds or downloads gemma4:26b, ~17 GB) ->
+  send all of `build\gemma26b-SEND\` -> offline: `DECODE.bat` -> AutoPoint **Install models...** (HOW-TO-HE.txt).
+  Sources: `tools/ai-model/` (`assemble.ps1` rebuilds the bat).
   An install without the button (before 1.1.0): `UPDATE-HEBREW-WHISPER.bat` from the kit, once.
 - `RESTORE-HEBREW-WHISPER.bat` (in every kit) puts the previous version back from `C:\HebrewWhisper\_updates\`.
 - The installer (`app/apply_update.py`, also inside each kit) checks every file's SHA-256, refuses an
