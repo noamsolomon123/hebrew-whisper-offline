@@ -5,6 +5,7 @@ import { api, isNA, shell } from "./api.js";
 import { S, on, emit, avatar } from "./store.js";
 import { openProject } from "./project.js";
 import { T, render as renderTx } from "./transcript.js";
+import { morph, stagger } from "./motion-library.js";
 
 const lib = $("#lib"), grid = $("#peopleBody"), page = $("#personPage"), pick = $("#photoPick");
 const P = { list: null, na: false, cur: null, data: null };
@@ -28,13 +29,17 @@ export async function loadPeople() {
 function renderGrid() {
   if (P.na) return void (grid.innerHTML = `<div class="empty-s">אנשים עוד לא זמינים בגרסה הזאת של המנוע.</div>`);
   if (!P.list) return void (grid.innerHTML = `<div class="sect">טוען…</div>`);
-  grid.innerHTML = `<div class="sect">${P.list.length ? P.list.length + " אנשים" : "אנשים"}</div>` + (P.list.length
+  const had = !!grid.querySelector(".pgrid");   // first paint of the cards: stagger in; later: only changed cards move
+  morph(grid, `<div class="sect">${P.list.length ? P.list.length + " אנשים" : "אנשים"}</div>` + (P.list.length
     ? `<div class="pgrid">${P.list.map(p => `<button class="pcard${p.id === P.cur ? " sel" : ""}" data-pid="${esc(p.id)}" title="${esc(p.name)}">
         ${face(p, "av")}<b>${esc(p.name)}</b><span>${p.meetings === 1 ? "פגישה אחת" : p.meetings + " פגישות"}</span></button>`).join("")}</div>`
-    : `<div class="empty-s">עוד אין אנשים. בפגישה, לוחצים על שם דובר (למשל "דובר 1") וכותבים את השם שלו. מאותו רגע הוא מופיע כאן, והקול שלו מזוהה בכל פגישה חדשה.</div>`);
+    : `<div class="empty-s">עוד אין אנשים. בפגישה, לוחצים על שם דובר (למשל "דובר 1") וכותבים את השם שלו. מאותו רגע הוא מופיע כאן, והקול שלו מזוהה בכל פגישה חדשה.</div>`), { fx: had, kind: "card" });
+  if (!had && grid.offsetParent) stagger(grid.querySelectorAll(".pcard"));
 }
 function setMode(m) {
+  const was = lib.classList.contains("peoplemode");
   lib.classList.toggle("peoplemode", m === "people");
+  if (m === "people" && !was) stagger(grid.querySelectorAll(".pcard"));
   for (const b of $("#libSw").children) { b.classList.toggle("on", b.dataset.lib === m); b.setAttribute("aria-selected", b.dataset.lib === m); }
   localStorage.setItem("hw.lib", m);
   if (m === "people") loadPeople();
@@ -61,7 +66,7 @@ function renderPerson() {
   const { person: p, meetings: ms } = P.data, [sl, sv] = strength(p.samples);
   page.innerHTML = `<div class="phead">
       <button class="ph-photo" id="pPhoto" title="${p.photo ? "החלפת תמונה" : "הוספת תמונה"}">${face(p, "av xl")}<span class="cam">${ic("upload")}</span></button>
-      <div><h1>${esc(p.name)}</h1>
+      <div><h1${P.flashName ? ' class="m-renamed"' : ""}>${esc(p.name)}</h1>
         <div class="pstats"><span>${ms.length === 1 ? "פגישה אחת" : ms.length + " פגישות"}</span><span>זמן דיבור ${fmtTime(p.talk)}</span>${p.last ? `<span>נשמע לאחרונה ${fmtWhen(p.last)}</span>` : ""}</div>
         <div class="vstr" title="${p.samples} דוגמאות קול שמורות. כל פגישה שבה הוא מתויג או מזוהה בוודאות מוסיפה עוד.">טביעת קול: <span class="meter"><i style="width:${sv * 100}%"></i></span>${esc(sl)} · ${p.samples} דוגמאות</div>
         <div class="pacts">
@@ -88,7 +93,7 @@ page.addEventListener("click", async e => {
     const name = await promptBox("שינוי שם", p.name); if (!name || name === p.name) return;
     try {
       const d = await api.post("/api/voices/rename", { id: p.id, name });
-      emit("voices-changed"); await loadPeople(); return openPerson(d.voice.id);
+      emit("voices-changed"); await loadPeople(); P.flashName = true; await openPerson(d.voice.id); P.flashName = false; return;
     } catch (err) { return toast("שינוי השם נכשל: " + err.message, true); }
   }
   if (b.id === "pSample") {
