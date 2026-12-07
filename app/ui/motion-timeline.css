@@ -42,7 +42,9 @@
   content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: #e8e8ea; opacity: .7;
   inset-inline-start: calc(var(--hold, 0) * 100% - 2px);
 }
-.meter:has(#recLevel) { clip-path: inset(0 round 2px); }
+/* the strip is narrow (buttons eat it): the meter runs full width along its bottom edge instead */
+.reclive { position: relative; }
+.reclive .meter { position: absolute; inset-inline: 0; bottom: 0; height: 3px; border-radius: 0; background: rgba(255, 255, 255, .05); }
 .reclive { animation: recIn var(--t-slow) var(--ease-out); }
 .reclive.paused #recLevel { opacity: .45; transition: opacity var(--t-med) var(--ease-out); }
 @keyframes recIn { from { opacity: 0; transform: translateY(-6px); } }
