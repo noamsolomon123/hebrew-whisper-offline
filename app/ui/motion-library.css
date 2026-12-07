@@ -22,7 +22,7 @@
 
 /* ---------- progress bars: eased fill + sheen while active ---------- */
 .m-bar { position: relative; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
-.m-bar > i { position: absolute; inset: 0; display: block; background: linear-gradient(to left, var(--accent2), var(--accent));
+.m-bar.m-bar.m-bar > i { position: absolute; inset: 0; display: block; background: linear-gradient(to left, var(--accent2), var(--accent));
   transform-origin: right center; transition: transform 900ms var(--ease-out); will-change: transform; }
 [dir="ltr"] .m-bar > i { transform-origin: left center; }
 .m-bar.run > i::after { content: ""; position: absolute; inset: 0; overflow: hidden;
@@ -30,7 +30,7 @@
   background-size: 40% 100%; animation: m-sheen 1.8s var(--ease-in-out) infinite; }
 @keyframes m-sheen { from { background-position: 160% 0; } to { background-position: -60% 0; } }
 .m-bar.big { height: 4px; width: min(340px, 80%); margin: 14px auto 0; }
-.m-bar.done > i { background: var(--ok); transition: transform 900ms var(--ease-out), background-color var(--t-slow) linear; }
+.m-bar.m-bar.m-bar.done > i { background: var(--ok); transition: transform 900ms var(--ease-out), background-color var(--t-slow) linear; }
 
 /* ---------- phase steps ---------- */
 .m-steps { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 11px; color: var(--dim); white-space: nowrap; }

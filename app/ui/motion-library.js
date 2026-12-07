@@ -178,6 +178,12 @@ export function progressCard(pj, model) {
     <div class="m-phint" data-k="ph">${pj.state === "running" && pj.phase !== "speakers" ? "הטקסט יופיע כאן תוך כדי." : pj.state === "queued" ? "אפשר להמשיך לעבוד. התמלול יתחיל לבד." : ""}</div></div>`;
 }
 
+/** live-updates a card already on screen (the transcript only re-renders when its text changes) */
+export function updateCard(cardEl, pj, model) {
+  const t = document.createElement("template"); t.innerHTML = progressCard(pj, model);
+  morph(cardEl, t.content.firstElementChild.innerHTML);
+}
+
 /* ---- "done" moment: one time, when a job finishes while the app is open ---- */
 const lastState = new Map(), doneAt = new Map();
 let doneTimer = 0;

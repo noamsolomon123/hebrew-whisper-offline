@@ -3,7 +3,7 @@ import { $, esc, fmtTime, fmtWhen, stem, toast, ic, menu, debounce, promptBox } 
 import { api, isNA, hwFetch, shell } from "./api.js";
 import { S, on, emit, selectJob, selJob } from "./store.js";
 import { openProject, deleteProject, paintProject } from "./project.js";
-import { morph, selIndicator, barHtml, stepsHtml, pctOf, progressLine, trackDone, justDone, DONE_MARK, enhanceDropZone, dropAccepted } from "./motion-library.js";
+import { morph, selIndicator, barHtml, stepsHtml, pctOf, progressLine, updateCard, trackDone, justDone, DONE_MARK, enhanceDropZone, dropAccepted } from "./motion-library.js";
 
 const lb = $("#libBody");
 const L = { hist: [], q: "", hits: null, searchNA: false, last: "", mode: "" };
@@ -227,6 +227,7 @@ function paintStrip() {
   const early = pj && (pj.state === "queued" || pj.state === "running") && !(S.job && S.job.id === pj.id && (S.job.segments || []).length);
   tx.classList.toggle("m-welcome", !pj || !!early);
   const cardEl = $("#txBody .m-pcard"), card = cardEl && cardEl.offsetParent;   // the big card already shows it
+  if (cardEl && early) updateCard(cardEl, pj, S.model);
   const show = !!(pj && (busy || fresh) && !card && !tx.classList.contains("personview"));
   strip.classList.toggle("show", show);
   if (!show) return;
