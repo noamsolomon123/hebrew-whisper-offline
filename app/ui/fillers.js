@@ -30,7 +30,7 @@ export function openFillers() {
   const j = S.job; if (!j || j.state !== "done") return;
   const list = scan(j);
   if (!list.length) return toast("לא נמצאו מילות מילוי בתמלול");
-  const rows = list.map(([w, f]) => `<label class="frow"><input type="checkbox" data-w="${esc(w)}"${MAYBE.includes(w) ? "" : " checked"}>
+  const rows = list.map(([w, f], i) => `<label class="frow" style="--i:${Math.min(i, 12)}"><input type="checkbox" data-w="${esc(w)}"${MAYBE.includes(w) ? "" : " checked"}>
     <b>${esc(w)}</b><span class="meta">${f.n === 1 ? "פעם אחת" : f.n + " פעמים"}</span><span class="grow"></span>
     <button class="tb icon" data-play="${f.t}" title="השמעת דוגמה" aria-label="השמעת דוגמה">${ic("play")}</button></label>`).join("");
   dialog({ title: "מילות מילוי", body: `<div class="muted">מסמנים מה להסיר. "כאילו" ו"יעני" הן גם מילים רגילות, ולכן לא מסומנות.</div>

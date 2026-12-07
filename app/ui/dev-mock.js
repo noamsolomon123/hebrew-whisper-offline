@@ -3,7 +3,8 @@
 // search) with realistic Hebrew data, and adds a fake 1-hour meeting "mock1h" for performance tests.
 // Real endpoints (status, job, upload, history, ...) still go to the real server and get patched.
 // ?mock=1&na=1 makes every v2 endpoint answer 404 (tests the "not available" states); &nolong = no fake
-// meeting; &loading = model still loading; &empty = no recordings.
+// meeting; &loading = model still loading; &empty = no recordings; &live = a fake recording transcribed
+// live (new sentences arrive, then it finishes). "סידור עם AI" on a fake meeting runs a fake AI pass.
 const real = window.fetch.bind(window);
 const Q = new URLSearchParams(location.search);
 const NA = Q.has("na");
@@ -47,6 +48,47 @@ function makeLong() {
     _detail: { segments: segs, spk, words, speakers: { "0": { name: "דנה כהן", voice: "v1", score: 0.86 }, "1": { name: "יוסי לוי", voice: "v2", score: 0.74 } }, cuts: [[600, 660], [1800, 1830]], chat: [] } };
 }
 const LONG = Q.has("nolong") ? null : makeLong();
+
+/* ---- &live: a fake recording transcribed right now (a new sentence about every 0.9 s, then done) ---- */
+const LIVE_ID = "mocklive";
+function makeLive() {
+  const all = [];
+  let t = 0.8, k = 0;
+  for (let i = 0; i < 34; i++) {
+    if (rnd() < 0.4) k = Math.floor(rnd() * 3);
+    const n = 6 + Math.floor(rnd() * 10), d = n * 0.33, text = sentence(n), words = [];
+    let wt = t; for (const w of text.split(" ")) { words.push([+wt.toFixed(2), +(wt + 0.3).toFixed(2), " " + w, rnd() < 0.06 ? 0.3 : 0.9]); wt += d / n; }
+    all.push({ seg: [+t.toFixed(2), +(t + d).toFixed(2), text], k, words });
+    t += d + 0.4 + rnd();
+  }
+  return { all, t0: Date.now(), pub: { id: LIVE_ID, name: "שיחה חיה (דמו).wav", size: 4e6, state: "running", progress: 0, error: null, duration: +t.toFixed(1), seconds: null,
+    device: "cuda", out: "", ai_state: null, ai: null, edited: null, done_tasks: [], phase: null, created: Date.now() / 1000, has_audio: true, speakers: 3, text: "", eta: null } };
+}
+const LIVE = Q.has("live") ? makeLive() : null;
+function liveNow() {   // advance the fake transcription to "now"
+  const L = LIVE, el = Date.now() - L.t0, n = Math.max(0, Math.min(L.all.length, Math.floor((el - 1500) / 900)));
+  const p = L.pub, segs = L.all.slice(0, n);
+  if (n >= L.all.length) Object.assign(p, { state: "done", progress: 100, seconds: 31, eta: null });
+  else Object.assign(p, { progress: Math.round(100 * n / L.all.length), eta: Math.round((L.all.length - n) * 0.9) });
+  p.text = segs.map(s => s.seg[2]).join(" ");
+  return { segments: segs.map(s => s.seg), spk: segs.map(s => s.k), words: segs.flatMap(s => s.words),
+    speakers: { "0": { name: "רונית", voice: null, score: null } }, cuts: [], chat: [], context: "" };
+}
+
+/* ---- AI summary run on a fake meeting: queued -> running (two messages) -> done ---- */
+const mockPub = id => (LONG && id === LONG_ID ? LONG : LIVE && id === LIVE_ID ? LIVE.pub : null);
+const LONG_AI = LONG && LONG.ai;
+const AI_RESULT = id => JSON.parse(JSON.stringify(id === LONG_ID ? LONG_AI : {
+  kind: "שיחת עבודה", title: "שיחה חיה - סיכום", model: "gemma4:26b", summary: "סוכם לוח הזמנים של הפרויקט והוחלט לקבוע פגישה עם הספק.",
+  tasks: [{ task: "לקבוע פגישה עם מנהל הספק", owner: "רונית", due: "יום שלישי", priority: "גבוהה", time: "0:12" }, { task: "לעדכן את הצוות על השינויים", owner: "דובר 2", time: "0:40" }],
+  decisions: ["לבקש תוכנית עבודה עם אבני דרך"], key_points: ["הספק בצפון לא עומד בזמנים"], timeline: [{ time: "0:01", event: "פתיחה" }], open_questions: ["מי מגייס את המהנדסים?"] }));
+function runAI(id) {
+  const p = mockPub(id), res = AI_RESULT(id);
+  Object.assign(p, { ai_state: "queued", ai_msg: "ממתין בתור…", ai: null, ai_error: null });
+  setTimeout(() => Object.assign(p, { ai_state: "running", ai_msg: "קורא את התמלול…" }), 900);
+  setTimeout(() => Object.assign(p, { ai_msg: "מסדר משימות והחלטות…" }), 3200);
+  setTimeout(() => Object.assign(p, { ai_state: "done", ai_msg: "", ai: res, done_tasks: [] }), 6200);
+}
 
 /* ---- mock store ---- */
 const M = {
@@ -108,7 +150,7 @@ async function handle(path, q, opts) {
       return json({ ok: true });
     }
     case "/api/peaks": {
-      const id = q.get("id"), n = +q.get("n") || 2000, d = id === LONG_ID ? { duration: 3600, ...LONG._detail } : realJobs[id];
+      const id = q.get("id"), n = +q.get("n") || 2000, d = id === LONG_ID ? { duration: 3600, ...LONG._detail } : LIVE && id === LIVE_ID ? { duration: LIVE.pub.duration, ...liveNow() } : realJobs[id];
       if (!d) return json({ error: "not found" }, 404);
       return json({ duration: d.duration, peaks: peaksFor(d, n) });
     }
@@ -171,10 +213,15 @@ window.fetch = async (url, opts) => {
     return json(patchJob({ ...pub, ...JSON.parse(JSON.stringify(_detail)) }));
   }
   if (LONG && path === "/api/remove" && u.searchParams.get("id") === LONG_ID) { LONG.state = "removed"; return json({ ok: true }); }
+  const mid = u.searchParams.get("id");
+  if (path === "/api/ai" && mockPub(mid)) { runAI(mid); return json({ ok: true }); }
+  if (path === "/api/task" && mockPub(mid)) { await wait(40); return json({ ok: true }); }
+  if (LIVE && path === "/api/job" && mid === LIVE_ID) { await wait(60); const det = liveNow(); return json(patchJob({ ...LIVE.pub, ...det })); }
   const r = await real(url, opts);
   if (path === "/api/status" && r.ok) {
     const d = await r.json();
     if (LONG && LONG.state !== "removed") { const { _detail, ...pub } = LONG; d.jobs = [pub, ...d.jobs]; }
+    if (LIVE) { liveNow(); d.jobs = [...d.jobs, { ...LIVE.pub }]; }
     if (Q.has("loading")) d.model = { model: "loading", device: null, error: null };   // engine-not-ready screens
     if (Q.has("empty")) { d.jobs = []; d.project = { id: null, name: "", dirty: false, restored: false }; }
     return json(d);
@@ -183,18 +230,19 @@ window.fetch = async (url, opts) => {
   return r;
 };
 
-/* ---- 1-hour audio for the fake meeting: 4 kHz 8-bit WAV with speech-like bursts per segment ---- */
-if (LONG) {
-  let url = null;
+/* ---- audio for the fake meetings: 4 kHz 8-bit WAV with speech-like bursts per segment ---- */
+if (LONG || LIVE) {
+  const urls = {};
   window.__hwAudioUrl = id => {
-    if (id !== LONG_ID) return null;
-    if (url) return url;
-    const rate = 4000, n = rate * 3600, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
+    const D = id === LONG_ID && LONG ? { dur: 3600, ...LONG._detail } : id === LIVE_ID && LIVE ? { dur: Math.ceil(LIVE.pub.duration), segments: LIVE.all.map(s => s.seg), spk: LIVE.all.map(s => s.k) } : null;
+    if (!D) return null;
+    if (urls[id]) return urls[id];
+    const rate = 4000, n = rate * D.dur, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
     const w = (o, s) => [...s].forEach((c, i) => buf[o + i] = c.charCodeAt(0));
     w(0, "RIFF"); dv.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
     dv.setUint32(24, rate, true); dv.setUint32(28, rate, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, "data"); dv.setUint32(40, n, true);
     buf.fill(128, 44);
-    const segs = LONG._detail.segments, spk = LONG._detail.spk;
+    const segs = D.segments, spk = D.spk;
     segs.forEach(([a, z], i) => {
       const f = 140 + spk[i] * 45, i0 = Math.floor(a * rate), i1 = Math.min(n, Math.floor(z * rate));
       for (let k = i0; k < i1; k++) {
@@ -202,7 +250,6 @@ if (LONG) {
         buf[44 + k] = 128 + Math.round(60 * env * Math.sin(2 * Math.PI * f * k / rate));
       }
     });
-    url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-    return url;
+    return (urls[id] = URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
   };
 }
