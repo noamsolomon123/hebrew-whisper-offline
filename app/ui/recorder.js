@@ -28,11 +28,16 @@ export async function startRec() {
   rec.ctx = new AudioContext();
   const an = rec.ctx.createAnalyser(); an.fftSize = 512;
   rec.ctx.createMediaStreamSource(rec.stream).connect(an);
-  const buf = new Uint8Array(an.fftSize);
-  const tick = () => {
+  const buf = new Uint8Array(an.fftSize), lv = $("#recLevel");
+  let cur = 0, hold = 0, holdAt = 0;
+  // calm meter: fast attack, slow release, a thin peak-hold line; clip-path only (no layout)
+  const tick = ts => {
     an.getByteTimeDomainData(buf);
     let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
-    $("#recLevel").style.width = Math.min(100, peak / 128 * 160) + "%";
+    const target = rec.mr && rec.mr.state === "paused" ? 0 : Math.min(1, peak / 128 * 1.6);
+    cur += (target - cur) * (target > cur ? .55 : .09);
+    if (cur >= hold || ts - holdAt > 900) { hold = Math.max(cur, hold - .012); if (cur >= hold) holdAt = ts || 0; }
+    lv.style.setProperty("--lv", cur.toFixed(3)); lv.style.setProperty("--hold", hold.toFixed(3));
     rec.raf = requestAnimationFrame(tick);
   };
   tick();

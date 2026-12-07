@@ -90,9 +90,17 @@ function paint() {
   $("#tUndo").disabled = !H.undo.length; $("#tRedo").disabled = !H.redo.length;
   $("#tIn").disabled = $("#tOut").disabled = !done;
   $("#tExport").disabled = !done || !S.job.has_audio;
-  $("#tSel").textContent = r ? fmtTime(S.inPt, true) + " – " + fmtTime(S.outPt, true) + "  (" + fmtTime(S.outPt - S.inPt, true) + ")" : "";
+  setText($("#tSel"), r ? fmtTime(S.inPt, true) + " – " + fmtTime(S.outPt, true) + "  (" + fmtTime(S.outPt - S.inPt, true) + ")" : "", false);
   const n = cuts().length;
-  $("#tCutsInfo").textContent = n ? `${n === 1 ? "חיתוך אחד" : n + " חיתוכים"} · נשאר ${fmtTime(keptLength())}` : "";
+  setText($("#tCutsInfo"), n ? `${n === 1 ? "חיתוך אחד" : n + " חיתוכים"} · נשאר ${fmtTime(keptLength())}` : "", true);
+}
+// bottom-bar readouts: fade in when they appear; the cuts readout also ticks on every change
+function setText(el, t, always) {
+  const was = el.textContent;
+  if (was === t) return;
+  el.textContent = t;
+  if (!t || (was && !always) || document.documentElement.classList.contains("no-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  el.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: was ? 180 : 240, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
 on("cuts", paint);
 $("#tCut").onclick = cutRange;

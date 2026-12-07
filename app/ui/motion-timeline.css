@@ -1,0 +1,59 @@
+/* Motion for the bottom bar: transport, play/pause morph, rate, readouts, recorder meter.
+   The canvas timeline animates in timeline.js (one rAF loop, idle = no frames). */
+
+/* fallback tokens (motion.css from the foundation wins; :where keeps these at zero specificity) */
+:where(:root) {
+  --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-in-out: cubic-bezier(.65, 0, .35, 1); --ease-spring: cubic-bezier(.34, 1.3, .64, 1);
+  --t-fast: 120ms; --t-med: 200ms; --t-slow: 320ms; --t-scene: 480ms;
+}
+
+/* play / pause: the two paths morph between triangle halves and pause bars */
+#tPlay .pp { display: inline-flex; width: 16px; height: 16px; }
+#tPlay .pp svg { width: 100%; height: 100%; overflow: visible; }
+#tPlay .pp path { fill: currentColor; transition: d var(--t-med) var(--ease-out); }
+#tPlay .pp1 { d: path("M7 4.5 L13.25 8.25 L13.25 15.75 L7 19.5 Z"); }
+#tPlay .pp2 { d: path("M13.25 8.25 L19.5 12 L19.5 12 L13.25 15.75 Z"); }
+#tPlay.playing .pp1 { d: path("M6.5 4.5 L10 4.5 L10 19.5 L6.5 19.5 Z"); }
+#tPlay.playing .pp2 { d: path("M14 4.5 L17.5 4.5 L17.5 19.5 L14 19.5 Z"); }
+#tPlay { transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+#tPlay:active { transform: scale(.9); }
+#tPlay.playing { color: #9fd0ff; }
+
+/* time readout: fixed-width digits, never jitters */
+#tTime { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; min-width: 132px; white-space: pre; }
+
+/* speed: a non-1x rate stays visibly lit */
+#tRate { min-width: 44px; direction: ltr; justify-content: center; font-variant-numeric: tabular-nums; transition: color var(--t-med) var(--ease-out), border-color var(--t-med) var(--ease-out), background-color var(--t-med) var(--ease-out); }
+#tRate.fast { color: #cfe4ff; border-color: var(--accent2); background: rgba(58, 142, 230, .14); }
+
+/* readouts that fade in (edits.js animates them; needs a box to transform) */
+#tSel, #tCutsInfo { display: inline-block; }
+
+/* bottom bar buttons: enable / disable eases instead of snapping */
+.tlbar .tb { transition: opacity var(--t-med) var(--ease-out), background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
+
+/* recorder level meter: clip-path driven by --lv (0..1), fills from the start side (right in RTL) */
+#recLevel {
+  width: 100%; position: relative;
+  background: linear-gradient(to left, var(--ok) 0%, var(--ok) 62%, var(--warn) 85%, var(--err) 100%);
+  clip-path: inset(0 0 0 calc((1 - var(--lv, 0)) * 100%));
+}
+#recLevel::after {   /* peak-hold tick */
+  content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: #e8e8ea; opacity: .7;
+  inset-inline-start: calc(var(--hold, 0) * 100% - 2px);
+}
+.meter:has(#recLevel) { clip-path: inset(0 round 2px); }
+.reclive { animation: recIn var(--t-slow) var(--ease-out); }
+.reclive.paused #recLevel { opacity: .45; transition: opacity var(--t-med) var(--ease-out); }
+@keyframes recIn { from { opacity: 0; transform: translateY(-6px); } }
+
+/* timeline empty-state message fades in */
+.tlempty { transition: opacity var(--t-med) var(--ease-out); }
+.tlempty:empty { opacity: 0; }
+
+.no-motion #tPlay .pp path, .no-motion #tRate, .no-motion .tlbar .tb { transition: none; }
+.no-motion .reclive { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  #tPlay .pp path, #tRate, .tlbar .tb { transition-duration: 1ms; }
+  .reclive { animation: none; }
+}
