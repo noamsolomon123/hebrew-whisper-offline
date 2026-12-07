@@ -256,7 +256,7 @@ namespace HW
             bar.SetBusy(true);
             log = new TextBox
             {
-                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, WordWrap = false,   // owner: no scrollbars; the wheel and arrow keys still scroll
                 BackColor = Theme.Panel, ForeColor = Theme.Muted, BorderStyle = BorderStyle.None,
                 Font = new Font("Consolas", 8.5f), RightToLeft = RightToLeft.No,
                 Bounds = new Rectangle(0, D(84), Body.Width, Body.Height - D(84)),
@@ -324,7 +324,7 @@ namespace HW
             Add("\"" + Cfg.ShortcutName + "\" נמצאת בשולחן העבודה ובתפריט התחל, וגם ב\"אפליקציות מותקנות\" של Windows.", 66, 40, Theme.F(10f), Theme.Muted);
             log = new TextBox
             {
-                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, WordWrap = false,   // owner: no scrollbars; the wheel and arrow keys still scroll
                 BackColor = Theme.Panel, ForeColor = Theme.Muted, BorderStyle = BorderStyle.None,
                 Font = new Font("Consolas", 8.5f), RightToLeft = RightToLeft.No,
                 Bounds = new Rectangle(0, D(112), Body.Width, Body.Height - D(112)),
