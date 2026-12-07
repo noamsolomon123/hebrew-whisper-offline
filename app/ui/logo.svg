@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <title>תמלול עברית</title>
+  <!-- Tav (ת) built from a waveform: the legs are the loudest bars, two quiet bars sit inside,
+       the beam on top is the written line. -->
+  <g fill="#3a8ee6">
+    <rect x="7" y="8" width="35" height="6.5" rx="3.25"/>
+    <rect x="35.5" y="8" width="6.5" height="32" rx="3.25"/>
+    <path d="M13 11.25h6.5V37a3.25 3.25 0 0 1-3.25 3.25H9.75a3.25 3.25 0 0 1 0-6.5H13z"/>
+    <rect x="23.25" y="19" width="3.5" height="16" rx="1.75"/>
+    <rect x="29.25" y="22" width="3.5" height="10" rx="1.75"/>
+  </g>
+</svg>
