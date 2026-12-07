@@ -189,6 +189,21 @@ foreach ($n in @('HEBREW-WHISPER.bat', 'TRANSCRIBE.bat', 'SELFTEST.bat', 'HOW-TO
   Copy-Item -LiteralPath (Join-Path $repo "app\$n") -Destination $bundle -Force
 }
 
+# ---- 4b. installer ----------------------------------------------------------------------
+# Setup.exe (+ the same file named in Hebrew) sits at the top of the zip and copies the bundle to
+# C:\HebrewWhisper. It is NOT in the manifest (so update kits never carry it); Uninstall.exe is
+# (so a kit brings it to installs that never ran Setup). Compiled here with Windows' own csc.exe.
+Step 'Installer (Setup.exe, Uninstall.exe)'
+$instDir = Join-Path $cache 'installer'
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'installer\build.ps1') -OutDir $instDir
+if ($LASTEXITCODE -ne 0) { Fail 'installer\build.ps1' }
+Copy-Item -LiteralPath (Join-Path $instDir 'Uninstall.exe') -Destination $bundle -Force
+$setupHe = [string]::new([char[]](0x5D4, 0x5EA, 0x5E7, 0x5E0, 0x5D4)) + '.exe'   # "Hatkana.exe" (Setup) in Hebrew letters
+foreach ($n in @('Setup.exe', $setupHe)) {
+  $p = Join-Path $bundle $n
+  if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }   # added after the manifest
+}
+
 # ---- 5. manifest ----------------------------------------------------------------------
 Step 'manifest.sha256'
 Get-ChildItem -LiteralPath $bundle -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
@@ -203,6 +218,10 @@ Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEa
   [void]$sb.Append((Sha256File $_.FullName) + '  ' + $rel + [char]10)
 }
 [System.IO.File]::WriteAllText($man, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+# the Setup program: in the zip, outside the manifest (see 4b)
+foreach ($n in @('Setup.exe', $setupHe)) {
+  Copy-Item -LiteralPath (Join-Path $instDir 'Setup.exe') -Destination (Join-Path $bundle $n) -Force
+}
 $size = (Get-ChildItem -LiteralPath $bundle -Recurse -File | Measure-Object Length -Sum).Sum
 Write-Host ('  bundle size {0:N1} GB' -f ($size / 1GB))
 # This version's file list: what a later update kit is compared against (build-update-kit.ps1).

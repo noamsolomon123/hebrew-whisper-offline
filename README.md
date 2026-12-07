@@ -11,15 +11,29 @@ Version: `app/version.py` (2.1.0). Design: `docs/superpowers/specs/2026-12-06-he
 `python\python.exe -X utf8 app\server.py` hidden (`HW_SHELL=1 HW_NO_BROWSER=1 HW_PARENT_PID`), waits for
 `/api/ping` on 8765-8770 and loads the page. Closing the window stops the engine (autosave first);
 the engine also stops if the window process dies. Start menu + desktop shortcuts "תמלול עברית" point at the
-exe (made by the app on first run and by every update install). An old 1.x shortcut/bat
+exe (made by Setup, and by the app / every update install when missing). An old 1.x shortcut/bat
 (`pythonw server.py`) just starts the exe. Dev: `HW_ROOT=<install> HebrewWhisper.exe --dev` (F12 = devtools).
 Speakers: `model-diar\speaker.onnx` (3D-Speaker CAM++, sherpa-onnx 2.0.3).
 
 ## Full install (first time, or when an update kit says so)
 - blackberry: `git pull`, double-click `PREPARE-ON-BLACKBERRY.bat` (~5 GB download, ~15 GB free disk)
   -> copy all of `build\HebrewWhisper-text\` (~5.5 GB, 13 .txt) to the stick.
-- Offline PC (START-HERE-HE.txt): `DECODE.bat` (~25 min) -> extract `decoded\HebrewWhisper.zip` to `C:\` -> `C:\HebrewWhisper\SELFTEST.bat`
-  -> double-click `C:\HebrewWhisper\shell\HebrewWhisper.exe` once (it makes the Start menu + desktop shortcuts).
+- Offline PC (START-HERE-HE.txt): `DECODE.bat` (~25 min) -> extract `decoded\HebrewWhisper.zip` anywhere ->
+  double-click `התקנה.exe` (= `Setup.exe`) in the extracted `HebrewWhisper` folder. No admin, no console.
+- Setup (`installer/`, C# WinForms compiled by `prepare.ps1` with Windows' own .NET Framework `csc.exe`;
+  test build: `powershell -File installer\build.ps1`): copies the files listed in `manifest.sha256` to
+  `C:\HebrewWhisper` (fixed: the kit .bat files and the docs expect it; skips files already there with the
+  same size + time, removes files the older version had and this one does not, never touches
+  `_updates\` or other files), makes the Start menu + desktop shortcuts "תמלול עברית" (with the app's
+  AppUserModelID, so main.js leaves them alone), registers in Windows "Apps & installed apps" (HKCU),
+  runs the self-test hidden and shows the result, then "פתיחת תמלול עברית". Running it again = upgrade/repair.
+  Log: `C:\HebrewWhisper\_updates\setup-log.txt`. `SELFTEST.bat` stays in the folder for support only.
+- Uninstall: Windows "Apps & installed apps" -> תמלול עברית -> Uninstall (= `C:\HebrewWhisper\Uninstall.exe`).
+  Removes shortcuts, the entry and the program files; the user's work (`Documents\Hebrew-Whisper-Output`)
+  stays unless they tick the box. `Uninstall.exe` is in the manifest, so update kits bring it to installs
+  that never ran Setup; the engine (`app/install_reg.py`, on every start) then creates/refreshes the entry
+  with the current version. Test switches (both exes): `/target:` (or `/root:`), `/key:`, `/name:`,
+  `/shots:<dir>`, `/auto`; env `HW_SETUP_TARGET`, `HW_REG_KEY`, `HW_SHORTCUT_NAME`; `HW_NO_REGISTER=1`.
 
 ## Updates (like AutoPoint)
 - Release: raise `VERSION` in `app/version.py`, write `releases/<version>.notes-he.txt` (one line per change), push.

@@ -2,7 +2,11 @@
 
 1. לשים את כל קבצי ה-txt + DECODE.bat + TextTransfer-Decode.ps1 באותה תיקייה.
 2. לחיצה כפולה על DECODE.bat. ייווצר decoded\HebrewWhisper.zip
-3. קליק ימני על HebrewWhisper.zip > Extract All (חילוץ הכל) אל C:\ (נתיב קצר).
-   התוצאה: C:\HebrewWhisper
-4. לחיצה כפולה על C:\HebrewWhisper\SELFTEST.bat. צריך RESULT: OK (GPU). לצלם ולשלוח.
-5. לפתוח את התוכנה: לחיצה כפולה על C:\HebrewWhisper\shell\HebrewWhisper.exe. מאז יש "תמלול עברית" בתפריט התחל ועל שולחן העבודה. גוררים קבצים לחלון. הוראות נוספות: HOW-TO-HE.txt
+3. קליק ימני על HebrewWhisper.zip > Extract All (חילוץ הכל).
+4. בתיקייה HebrewWhisper שנוצרה: לחיצה כפולה על התקנה.exe (או Setup.exe, אותו דבר) > התקנה.
+   התוכנה מותקנת ב-C:\HebrewWhisper (כמה דקות), בודקת את עצמה ומראה את התוצאה. אם יש בעיה - לצלם את החלון ולשלוח.
+5. "פתיחת תמלול עברית". מעכשיו "תמלול עברית" נמצאת בתפריט התחל ועל שולחן העבודה. גוררים קבצים לחלון.
+   אחרי ההתקנה אפשר למחוק את HebrewWhisper.zip ואת התיקייה שחולצה.
+
+הסרה: הגדרות Windows > אפליקציות > תמלול עברית > הסרה. התמלולים שלכם נשמרים.
+הוראות נוספות: C:\HebrewWhisper\HOW-TO-HE.txt

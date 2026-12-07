@@ -51,6 +51,7 @@ import transcribe as engine  # noqa: E402
 import updates  # noqa: E402
 import api_registry as R  # noqa: E402
 import editor  # noqa: E402
+import install_reg  # noqa: E402
 from version import VERSION  # noqa: E402
 
 PORT = int(os.environ.get("HW_PORT", "8765"))
@@ -782,6 +783,8 @@ def main():
     else:
         threading.Thread(target=idle_watch, args=(server,), daemon=True).start()
     log("Hebrew Whisper %s on %s%s" % (VERSION, url, " (desktop shell)" if SHELL else ""))
+    # "Apps & installed apps" entry: installs from before Setup.exe get it here (never fatal)
+    threading.Thread(target=install_reg.register, args=(engine.ROOT, VERSION), daemon=True).start()
     if os.environ.get("HW_NO_BROWSER") != "1":
         threading.Thread(target=window.ensure_shortcut, args=(engine.ROOT,), daemon=True).start()
         proc = window.open_window(url)
