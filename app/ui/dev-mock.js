@@ -25,7 +25,7 @@ function makeLong() {
   const segs = [], spk = [], words = [];
   let t = 1.2, k = 0;
   while (t < 3600 - 6) {
-    if (rnd() < 0.35) k = Math.floor(rnd() * 4);
+    if (rnd() < 0.35) k = Math.floor(rnd() * (+Q.get("spk") || 4));   // ?spk=14: many speakers
     const n = 5 + Math.floor(rnd() * 14), d = n * (0.28 + rnd() * 0.12);
     const text = sentence(n), toks = text.split(" ");
     let wt = t;
@@ -42,7 +42,7 @@ function makeLong() {
       key_points: ["עיכוב של שבועיים בפרויקט הצפון", "חסרים שני מהנדסים בצוות"],
       timeline: [{ time: "0:30", event: "פתיחה וסקירת סטטוס" }, { time: "12:40", event: "דיון בתקציב" }, { time: "31:05", event: "גיוס" }],
       open_questions: ["האם להאריך את החוזה עם הספק?"] }, edited: null,
-    done_tasks: [], phase: null, created: Date.now() / 1000 - 3600 * 5, has_audio: true, speakers: 4,
+    done_tasks: [], phase: null, created: Date.now() / 1000 - 3600 * 5, has_audio: true, speakers: +Q.get("spk") || 4,
     text: segs.slice(0, 40).map(s => s[2]).join(" "),
     _detail: { segments: segs, spk, words, speakers: { "0": { name: "דנה כהן", voice: "v1", score: 0.86 }, "1": { name: "יוסי לוי", voice: "v2", score: 0.74 } }, cuts: [[600, 660], [1800, 1830]], chat: [] } };
 }

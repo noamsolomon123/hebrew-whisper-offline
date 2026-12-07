@@ -182,7 +182,7 @@ def redo_speakers(h, q, body):
         num = int(b.get("num") or 0)
     except (TypeError, ValueError):
         return _err(h, 400, "num")
-    num = min(max(num, 0), 12) or None
+    num = min(max(num, 0), 20) or None
     turns, emb, known_of = diarize.run(editor.decode(p), num=num, known=_known())
     segs = job["segments"]
     spk = diarize.assign(segs, turns)

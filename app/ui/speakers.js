@@ -35,7 +35,7 @@ function render() {
   if (j && j.state === "done" && j.has_audio !== false) {
     const n = j.num_spk || 0;
     h += `<div class="row redo"><span>משתתפים:</span><select id="numSpk" aria-label="כמה השתתפו">
-        <option value="0"${n ? "" : " selected"}>אוטומטי</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(k => `<option value="${k}"${n === k ? " selected" : ""}>${k}</option>`).join("")}</select>
+        <option value="0"${n ? "" : " selected"}>אוטומטי</option>${Array.from({ length: 20 }, (_, i) => i + 1).map(k => `<option value="${k}"${n === k ? " selected" : ""}>${k}</option>`).join("")}</select>
       <button class="tb solid" id="redoSpk" ${V.busy ? "disabled" : ""} title="הפרדה מחדש של הדוברים (בלי תמלול מחדש), לפי מספר המשתתפים והאנשים השמורים">${V.busy ? '<span class="spin sm"></span>' : ic("update")}<span>${V.busy ? "מפריד…" : "הפרדה מחדש"}</span></button></div>
       <div class="hint">דובר אחד פוצל לשניים, או ששניים התאחדו? בוחרים כמה השתתפו ולוחצים "הפרדה מחדש".</div>`;
   }

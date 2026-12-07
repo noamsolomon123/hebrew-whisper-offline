@@ -16,7 +16,7 @@ export const on = (ev, fn) => (L[ev] = L[ev] || []).push(fn);
 export function emit(ev, ...a) { for (const fn of L[ev] || []) { try { fn(...a); } catch (e) { console.error(ev, e); } } }
 
 export const PALETTE = ["#6f93b8", "#b39a6e", "#7fa58a", "#9a8ab3", "#b38187", "#76a2a6", "#a8917c", "#8d95c2"];   // muted: the timeline is read for hours
-export const spkColor = k => k == null || k < 0 ? "#6b6b73" : PALETTE[k % PALETTE.length];
+export const spkColor = k => k == null || k < 0 ? "#6b6b73" : k < PALETTE.length ? PALETTE[k] : `hsl(${Math.round(k * 137.5) % 360} 22% 60%)`;   // 9th speaker on: own muted hue
 export function spkName(k, job = S.job) {
   if (k == null || k < 0) return "";
   const s = job && job.speakers && job.speakers[String(k)];

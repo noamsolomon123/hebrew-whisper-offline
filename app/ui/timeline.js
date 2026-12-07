@@ -59,7 +59,7 @@ on("speakers", dirty);
 
 function spkLanes() {
   const j = S.job; if (!j || !j.spk) return [];
-  return [...new Set(j.spk)].filter(k => k >= 0).sort((a, b) => a - b).slice(0, 8);
+  return [...new Set(j.spk)].filter(k => k >= 0).sort((a, b) => a - b);
 }
 function drawStatic() {
   const W = Math.round(V.w * V.dpr), Hh = Math.round(V.h * V.dpr);
@@ -69,7 +69,7 @@ function drawStatic() {
   g.fillStyle = "#1a1a1c"; g.fillRect(0, 0, V.w, V.h);
   const j = S.job, d = dur();
   if (!j || !d) return;
-  const lanes = spkLanes(), laneH = lanes.length > 1 ? LANE : 0;
+  const lanes = spkLanes(), laneH = lanes.length > 1 ? Math.max(2, Math.min(LANE, Math.floor(64 / lanes.length) - 2)) : 0;   // many speakers: thinner lanes, same total height
   const top = RULER + 4, bottom = V.h - 6 - lanes.length * (laneH + 2), mid = (top + bottom) / 2, amp = (bottom - top) / 2;
   // ruler
   g.fillStyle = "#202023"; g.fillRect(0, 0, V.w, RULER);
