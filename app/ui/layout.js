@@ -1,6 +1,7 @@
 // Resizable panels (sizes remembered) + side panel tabs.
 import { $, $$ } from "./util.js";
 import { emit, on } from "./store.js";
+import { vt } from "./motion.js";
 
 const root = document.documentElement;
 const SIZES = { lib: ["--lib-w", 200, 480, 270], side: ["--side-w", 280, 700, 380], tl: ["--tl-h", 120, 520, 210] };
@@ -23,7 +24,8 @@ for (const sp of $$(".split")) {
   });
   sp.addEventListener("dblclick", () => {
     const k = sp.dataset.split, [v, , , def] = SIZES[k];
-    root.style.setProperty(v, def + "px"); localStorage.removeItem("hw.size." + k);
+    const t = vt(() => { root.style.setProperty(v, def + "px"); localStorage.removeItem("hw.size." + k); }, "panels");
+    if (t) t.finished.then(() => emit("layout")); else emit("layout");
   });
 }
 
@@ -34,7 +36,14 @@ export function showTab(name) {
   localStorage.setItem("hw.tab", name);
   emit("tab", name);
 }
-$("#side .tabs").addEventListener("click", e => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab); });
+// RTL: a tab further left is "forward" (content slides right to left)
+const order = (sel, attr, a, b) => { const k = $$(sel).map(x => x.dataset[attr]); return k.indexOf(b) >= k.indexOf(a) ? "fwd" : "back"; };
+$("#side .tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (!b) return;
+  const cur = localStorage.getItem("hw.tab");
+  if (cur === b.dataset.tab) return showTab(b.dataset.tab);
+  vt(() => showTab(b.dataset.tab), "side", order("#side .tab", "tab", cur, b.dataset.tab));
+});
 showTab(PANES[localStorage.getItem("hw.tab")] ? localStorage.getItem("hw.tab") : "chat");
 
 // Center panel: "סיכום" (default) or "תמלול". Search hits and find switch to the transcript.
@@ -46,7 +55,12 @@ export function setView(v) {
   localStorage.setItem("hw.view", v);
   emit("layout");
 }
-$("#viewSw").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
+$("#viewSw").addEventListener("click", e => {
+  const b = e.target.closest("button[data-view]"); if (!b) return;
+  const tx = $("#tx"), cur = tx.classList.contains("personview") ? "person" : tx.classList.contains("sumview") ? "sum" : "tx";
+  if (cur === b.dataset.view) return setView(b.dataset.view);
+  vt(() => setView(b.dataset.view), "tx", b.dataset.view === "tx" ? "fwd" : "back");
+});
 on("view", setView);
 on("select", () => { if ($("#tx").classList.contains("personview")) setView(localStorage.getItem("hw.view") === "tx" ? "tx" : "sum"); });
 setView(localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");

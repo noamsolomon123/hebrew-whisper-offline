@@ -1,6 +1,7 @@
 // Boot: dev mock (only with ?mock=1), panels, then the 1 s status poll that drives everything.
 if (new URLSearchParams(location.search).has("mock")) await import("./dev-mock.js");
 
+const motion = await import("./motion.js");   // first: applies the "אנימציות" setting before anything paints
 const { $, paintIcons, toast } = await import("./util.js");
 const { api } = await import("./api.js");
 const { S, on, emit, loadJob, selJob, selectJob } = await import("./store.js");
@@ -81,7 +82,7 @@ on("job", () => {
 });
 const fmt = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 
-poll(); setInterval(poll, 1000);
+poll().finally(() => requestAnimationFrame(motion.enter)); setInterval(poll, 1000);
 lib.loadHistory();
 chat.loadPrompts();
 speakers.loadVoices();

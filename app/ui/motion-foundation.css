@@ -1,0 +1,130 @@
+/* Motion 2.2 - foundation: app entrance, buttons, focus, dialogs, menus, toasts, tabs, view switches, spinners.
+   Uses the tokens in motion.css only, so the "אנימציות" setting and reduced motion apply everywhere. */
+
+/* ---------- app start: panels settle in (<= 400 ms, input is live the whole time) ---------- */
+@keyframes mo-hold { from, to { opacity: 0; } }
+/* until the first data arrives (max 1 s, so a script failure never hides the app) */
+html:not(.mo-ready) :is(#top, #work, #tl, .split.h) { animation: mo-hold 1s; }
+@keyframes mo-enter-top { from { opacity: 0; } }
+@keyframes mo-enter-start { from { opacity: 0; transform: translateX(calc(14px * var(--mo-dist))); } }   /* library: from the right edge */
+@keyframes mo-enter-end { from { opacity: 0; transform: translateX(calc(-14px * var(--mo-dist))); } }    /* side panel: from the left edge */
+@keyframes mo-enter-center { from { opacity: 0; transform: translateY(calc(10px * var(--mo-dist))) scale(calc(1 - .008 * var(--mo-dist))); } }
+@keyframes mo-enter-bottom { from { opacity: 0; transform: translateY(calc(18px * var(--mo-dist))); } }
+html.mo-enter #top { animation: mo-enter-top 240ms var(--ease-out) both; }
+html.mo-enter #lib { animation: mo-enter-start 280ms var(--ease-out) 40ms both; }
+html.mo-enter #tx { animation: mo-enter-center 300ms var(--ease-out) 80ms both; }
+html.mo-enter #side { animation: mo-enter-end 280ms var(--ease-out) 110ms both; }
+html.mo-enter #tl { animation: mo-enter-bottom 260ms var(--ease-out) 140ms both; }
+html.mo-enter .split { animation: mo-fade-in 200ms var(--ease-out) 180ms both; }
+
+/* ---------- buttons: quick hover, a press you can feel ---------- */
+.tb, .tab, .seg-ctl button, .menu .mi {
+  transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out),
+    transform var(--t-med) var(--ease-spring), box-shadow var(--t-med) var(--ease-out), outline-color var(--t-fast) var(--ease-out), outline-offset var(--t-med) var(--ease-out);
+}
+.tb:active, .seg-ctl button:active, .tab:active { transform: scale(calc(1 - .05 * var(--mo-dist))); transition-duration: 60ms; transition-timing-function: var(--ease-out); }
+.tb.primary { box-shadow: 0 0 0 0 rgba(58, 142, 230, 0); }
+.tb.primary:hover { box-shadow: 0 2px 12px -2px rgba(58, 142, 230, .55); }
+.tb i[data-ic] svg { transition: transform var(--t-med) var(--ease-out); }
+#btnSettings:hover i svg { transform: rotate(calc(45deg * var(--mo-dist))); }
+#btnUpd:hover i svg { transform: rotate(calc(-30deg * var(--mo-dist))); }
+.menu .mi:active { transform: scale(calc(1 - .02 * var(--mo-dist))); }
+
+/* ---------- focus rings ease in (keyboard only) ---------- */
+.tb, .tab, .seg-ctl button, .item, .menu .mi { outline: 1px solid transparent; outline-offset: 4px; }
+.tb:focus-visible, .tab:focus-visible, .seg-ctl button:focus-visible, .item:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+input[type=text], input[type=search], input[type=password], textarea, select {
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-med) var(--ease-out);
+}
+input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px rgba(58, 142, 230, .18); }
+.searchbox { transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-med) var(--ease-out); }
+.searchbox:focus-within { box-shadow: 0 0 0 3px rgba(58, 142, 230, .18); }
+.searchbox input:focus { box-shadow: none; }
+
+/* ---------- panel splitters ---------- */
+.split { transition: background-color var(--t-med) var(--ease-out); }
+.split.drag { transition: none; }
+html.vt-panels #lib { view-transition-name: p-lib; }
+html.vt-panels #tx { view-transition-name: p-tx; }
+html.vt-panels #side { view-transition-name: p-side; }
+html.vt-panels #tl { view-transition-name: p-tl; }
+::view-transition-group(p-lib), ::view-transition-group(p-tx), ::view-transition-group(p-side), ::view-transition-group(p-tl) {
+  animation-duration: var(--t-slow); animation-timing-function: var(--ease-in-out); }
+/* keep panel contents pinned to their top/start corner while the box morphs (no stretched text) */
+::view-transition-old(p-lib), ::view-transition-new(p-lib), ::view-transition-old(p-tx), ::view-transition-new(p-tx),
+::view-transition-old(p-side), ::view-transition-new(p-side), ::view-transition-old(p-tl), ::view-transition-new(p-tl) {
+  height: 100%; width: 100%; object-fit: none; object-position: top right; mix-blend-mode: normal; }
+/* new layout fades in quickly over the old one, then the boxes finish sliding to their new edges */
+::view-transition-old(p-lib), ::view-transition-old(p-tx), ::view-transition-old(p-side), ::view-transition-old(p-tl) { animation: none; }
+::view-transition-new(p-lib), ::view-transition-new(p-tx), ::view-transition-new(p-side), ::view-transition-new(p-tl) { animation: mo-fade-in var(--t-fast) var(--ease-out) both; }
+::view-transition-group(p-lib), ::view-transition-group(p-tx), ::view-transition-group(p-side), ::view-transition-group(p-tl) { overflow: clip; }
+
+/* ---------- dialogs: backdrop fades, panel rises and scales; closing plays on a ghost copy ---------- */
+@keyframes mo-dlg-in { from { opacity: 0; transform: translateY(calc(12px * var(--mo-dist))) scale(calc(1 - .035 * var(--mo-dist))); } }
+@keyframes mo-dlg-out { to { opacity: 0; transform: translateY(calc(6px * var(--mo-dist))) scale(calc(1 - .02 * var(--mo-dist))); } }
+.overlay { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.overlay.on { animation: mo-fade-in var(--t-med) var(--ease-out); }
+.overlay.on.chain { animation: none; }
+.overlay.on > .dlg { animation: mo-dlg-in var(--t-slow) var(--ease-out) both; }
+.overlay.on.chain > .dlg { animation: mo-scale-in var(--t-med) var(--ease-out) both; }
+.mo-ghost.overlay { display: flex; z-index: 49; pointer-events: none; animation: mo-fade-out var(--t-med) var(--ease-in) forwards; }
+.mo-ghost.overlay.bare { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.mo-ghost.overlay > .dlg { animation: mo-dlg-out var(--t-med) var(--ease-in) forwards; }
+
+/* ---------- menus: grow from the click point, fade out ---------- */
+@keyframes mo-menu-in { from { opacity: 0; transform: scale(calc(1 - .08 * var(--mo-dist))); } }
+.menu:not([hidden]) { animation: mo-menu-in var(--t-med) var(--ease-out); }
+.menu:not([hidden]) > * { animation: mo-fade-in var(--t-med) var(--ease-out) 30ms backwards; }
+.menu.mo-ghost { pointer-events: none; z-index: 59; animation: mo-scale-out var(--t-fast) var(--ease-in) forwards; }
+.menu.mo-ghost > * { animation: none; }
+
+/* ---------- toasts: a stack; new ones slide in from the right (RTL start), leave to the left ---------- */
+@keyframes mo-toast-in { from { opacity: 0; transform: translateX(calc(24px * var(--mo-dist))) scale(calc(1 - .03 * var(--mo-dist))); } }
+@keyframes mo-toast-out { to { opacity: 0; transform: translateX(calc(-20px * var(--mo-dist))) scale(calc(1 - .03 * var(--mo-dist))); } }
+html #toast.stack { background: none; border: 0; padding: 0; box-shadow: none; opacity: 1; transform: translateX(-50%); transition: none;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#toast .tst { background: var(--raise); border: 1px solid var(--line2); padding: 8px 16px; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; animation: mo-toast-in var(--t-slow) var(--ease-out) both; }
+#toast .tst.err { border-color: var(--err); box-shadow: 0 8px 24px rgba(0, 0, 0, .45), inset 3px 0 0 -1px var(--err); }
+#toast .tst.out { animation: mo-toast-out var(--t-med) var(--ease-in) forwards; }
+#toast .tst.mo-flash { animation: mo-highlight-flash 700ms var(--ease-out); }
+
+/* ---------- tabs: one indicator slides between choices ---------- */
+.mo-has-ind { position: relative; isolation: isolate; }
+.mo-ind { position: absolute; left: 0; pointer-events: none; z-index: -1; will-change: transform; }
+.mo-ind.ready { transition: transform var(--t-slow) var(--ease-out), width var(--t-slow) var(--ease-out), opacity var(--t-fast); }
+.seg-ctl.mo-has-ind > .mo-ind { top: 2px; bottom: 2px; background: var(--raise); border-radius: 4px; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+.seg-ctl.mo-has-ind button { position: relative; }
+.seg-ctl.mo-has-ind button.on { background: transparent; }
+.ph.tabs.mo-has-ind > .mo-ind { bottom: 0; height: 2px; background: var(--accent); border-radius: 2px 2px 0 0; z-index: 1; }
+.ph.tabs.mo-has-ind .tab.on { border-bottom-color: transparent; }
+#tx.personview #viewSw > .mo-ind { opacity: 0; }
+
+/* ---------- view switches (View Transitions; only named during a switch) ---------- */
+::view-transition { pointer-events: none; }   /* clicks pass straight through */
+html.vt-on::view-transition-old(root), html.vt-on::view-transition-new(root) { animation: none; }
+html.vt-tx :is(#txBody, #txSummary, #personPage) { view-transition-name: tx-view; }
+html.vt-side :is(#sideChat, #sideSpeakers, #sideVocab) { view-transition-name: side-pane; }
+::view-transition-group(tx-view), ::view-transition-group(side-pane) { animation-duration: var(--t-slow); overflow: clip; }
+::view-transition-image-pair(tx-view), ::view-transition-image-pair(side-pane) { overflow: clip; }
+html[data-vt-dir=fwd]::view-transition-old(tx-view), html[data-vt-dir=fwd]::view-transition-old(side-pane) {
+  animation: mo-slide-out-fwd var(--t-fast) var(--ease-in) both; }
+html[data-vt-dir=fwd]::view-transition-new(tx-view), html[data-vt-dir=fwd]::view-transition-new(side-pane) {
+  animation: mo-slide-in-fwd var(--t-slow) var(--ease-out) 70ms both; }
+html[data-vt-dir=back]::view-transition-old(tx-view), html[data-vt-dir=back]::view-transition-old(side-pane) {
+  animation: mo-slide-out-back var(--t-fast) var(--ease-in) both; }
+html[data-vt-dir=back]::view-transition-new(tx-view), html[data-vt-dir=back]::view-transition-new(side-pane) {
+  animation: mo-slide-in-back var(--t-slow) var(--ease-out) 70ms both; }
+
+/* ---------- loading: a tapered ring instead of the bare border spinner ---------- */
+.spin { border: 0 !important; border-radius: 50%; background: conic-gradient(from 0turn, rgba(58, 142, 230, 0) .05turn, rgba(58, 142, 230, .45) .4turn, var(--accent) .8turn, transparent .8turn) , rgba(255, 255, 255, .07);
+  --sw: 2.5px; -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--sw) - .5px), #000 calc(100% - var(--sw)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--sw) - .5px), #000 calc(100% - var(--sw)));
+  animation: mo-spin .85s linear infinite !important; }
+.spin.sm { --sw: 2px; }
+.prog i { position: relative; overflow: hidden; }
+.prog i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent);
+  animation: mo-shimmer 1.6s var(--ease-in-out) infinite; }
+@media (prefers-reduced-motion: reduce) { .prog i::after { animation: none; opacity: 0; } }
+html.no-motion .prog i::after { display: none; }
+.dot { transition: background-color var(--t-slow) var(--ease-out); }
