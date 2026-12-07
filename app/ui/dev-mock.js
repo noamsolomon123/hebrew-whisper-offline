@@ -3,7 +3,8 @@
 // search) with realistic Hebrew data, and adds a fake 1-hour meeting "mock1h" for performance tests.
 // Real endpoints (status, job, upload, history, ...) still go to the real server and get patched.
 // ?mock=1&na=1 makes every v2 endpoint answer 404 (tests the "not available" states); &nolong = no fake
-// meeting; &loading = model still loading; &empty = no recordings.
+// meeting; &loading = model still loading; &empty = no recordings; &live = a fake recording that goes through
+// every phase (model, transcribing, speakers, AI summary) in about a minute (&live=loop repeats it).
 const real = window.fetch.bind(window);
 const Q = new URLSearchParams(location.search);
 const NA = Q.has("na");
@@ -162,8 +163,55 @@ function patchJob(d) {
   for (const k of ["speakers", "cuts", "chat", "context"]) if (s[k] != null) d[k] = s[k];
   return d;
 }
+/* ---- &live: a fake 10-minute recording that goes through every phase (to see the progress motion) ----
+   0-4 s waiting for the model, 4-40 s transcribing (text from 25%), 40-46 s speakers, done, then the AI
+   summary 48-56 s. &live=loop starts over every 70 s. */
+const LIVE_ID = "mocklive", LIVE_T0 = Date.now(), LIVE_DUR = 600;
+let liveGone = false;
+const LIVE_SEGS = !Q.has("live") ? [] : (() => { const out = []; let t = 0.8; while (t < LIVE_DUR - 4) { const n = 6 + Math.floor(rnd() * 12), d = n * 0.34; out.push([+t.toFixed(2), +(t + d).toFixed(2), sentence(n)]); t += d + 0.3 + rnd(); } return out; })();
+const LIVE_SPK = LIVE_SEGS.map((_, i) => Math.floor(i / 3 + rnd() * 2) % 3);   // empty without &live: the default mock stays identical
+function liveNow() {
+  if (!Q.has("live") || liveGone) return null;
+  let el = (Date.now() - LIVE_T0) / 1000;
+  if (Q.get("live") === "loop") el %= 70;
+  const j = { id: LIVE_ID, name: "שיחת צוות (חי, דמו).m4a", size: 9600000, state: "queued", progress: 0, error: null, eta: null, ahead: 0,
+    phase: null, ai_state: null, ai_msg: "", ai: null, edited: null, done_tasks: [], created: LIVE_T0 / 1000, has_audio: true, duration: null, speakers: 0, text: "" };
+  let upto = 0;
+  if (el >= 4 && el < 40) { const p = (el - 4) / 36 * 100; Object.assign(j, { state: "running", progress: p, eta: Math.round((40 - el) * 9) }); upto = p < 25 ? 0 : p / 100; }
+  else if (el >= 40 && el < 46) { Object.assign(j, { state: "running", progress: 100, phase: "speakers" }); upto = 1; }
+  else if (el >= 46) {
+    Object.assign(j, { state: "done", progress: 100, duration: LIVE_DUR, seconds: 42, speakers: 3 }); upto = 1;
+    if (el >= 48 && el < 56) Object.assign(j, { ai_state: "running", ai_msg: el < 52 ? "קורא את התמלול…" : "מסדר משימות והחלטות…" });
+    else if (el >= 56) Object.assign(j, { ai_state: "done", ai: LONG ? LONG.ai : { title: "שיחת צוות", summary: "דמו." } });
+  }
+  const segs = LIVE_SEGS.filter(s => s[1] <= upto * LIVE_DUR);
+  j.text = segs.slice(0, 30).map(s => s[2]).join(" ");
+  j._detail = { segments: segs, spk: j.state === "done" ? LIVE_SPK.slice(0, segs.length) : null, words: [], speakers: {}, cuts: [], chat: [] };
+  return j;
+}
+if (Q.has("live")) {
+  const silent = (() => { const rate = 4000, n = rate * LIVE_DUR, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer), w = (o, s) => [...s].forEach((c, i) => buf[o + i] = c.charCodeAt(0));
+    w(0, "RIFF"); dv.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, "data"); dv.setUint32(40, n, true); buf.fill(128, 44);
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" })); })();
+  queueMicrotask(() => { const prev = window.__hwAudioUrl; window.__hwAudioUrl = id => id === LIVE_ID ? silent : prev ? prev(id) : null; });   // after the 1-hour one below
+}
+
 window.fetch = async (url, opts) => {
   const u = new URL(url, location.href), path = u.pathname;
+  if (Q.has("live") && u.searchParams.get("id") === LIVE_ID) {
+    const lj = liveNow();
+    if (path === "/api/job" && lj) { await wait(60); const { _detail, ...pub } = lj; return json({ ...pub, ...JSON.parse(JSON.stringify(_detail)) }); }
+    if (path === "/api/peaks" && lj) { const n = +u.searchParams.get("n") || 2000; return json({ duration: LIVE_DUR, peaks: peaksFor({ duration: LIVE_DUR, segments: lj._detail.segments }, n) }); }
+    if (path === "/api/remove") { liveGone = true; return json({ ok: true }); }
+  }
+  if (Q.has("people") && path === "/api/people")   // &people: fake people (the grid + person page) from the mock voices
+    return json({ people: M.voices.map((v, i) => ({ id: v.id, name: v.name, meetings: 3 - Math.min(i, 2), samples: v.samples * 40, photo: null })) });
+  if (Q.has("people") && path === "/api/people/one") {
+    const v = M.voices.find(x => x.id === u.searchParams.get("id")) || M.voices[0];
+    return json({ person: { id: v.id, name: v.name, samples: v.samples * 40, talk: 1260, last: Date.now() / 1000 - 3600, photo: null },
+      meetings: [1, 2, 3].map(k => ({ pid: null, job: LONG_ID, name: LONG ? LONG.name : "פגישה", project: "", when: Date.now() / 1000 - k * 86400, talk: 400 / k, start: 60 * k, quote: sentence(9) })) });
+  }
   if (V2.includes(path)) return NA ? json({ error: "not found" }, 404) : handle(path, u.searchParams, opts);
   if (LONG && path === "/api/job" && u.searchParams.get("id") === LONG_ID) {
     await wait(80);
@@ -175,6 +223,8 @@ window.fetch = async (url, opts) => {
   if (path === "/api/status" && r.ok) {
     const d = await r.json();
     if (LONG && LONG.state !== "removed") { const { _detail, ...pub } = LONG; d.jobs = [pub, ...d.jobs]; }
+    const lj = liveNow();
+    if (lj) { const { _detail, ...pub } = lj; d.jobs = [...d.jobs, pub]; if (lj.state === "queued") d.model = { model: "loading", device: null, error: null }; }
     if (Q.has("loading")) d.model = { model: "loading", device: null, error: null };   // engine-not-ready screens
     if (Q.has("empty")) { d.jobs = []; d.project = { id: null, name: "", dirty: false, restored: false }; }
     return json(d);
