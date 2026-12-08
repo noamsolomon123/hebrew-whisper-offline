@@ -314,7 +314,8 @@ def _spectral(E, num=None, p=None):
     X = V[:, :k]
     X = X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-9)
     lab = _kmeans(X, k)
-    while not num:   # two groups whose voices are this alike are one person
+    while True:   # two groups whose voices are this alike are one person (even with `num`:
+        # "4 took part" when one of them said two words must not split the main speaker in two)
         ks = sorted(set(lab.tolist()))
         if len(ks) < 2:
             break
