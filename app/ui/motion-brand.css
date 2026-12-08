@@ -1,10 +1,6 @@
 /* Brand mark in the header: tav (ת) built from a waveform.
    One-time build at app start: the sound bars rise, the legs (the loudest bars) grow,
    then the beam is written right-to-left. Tiny "level" pulse on hover. Transform/opacity only. */
-:where(:root) {   /* fallback only: zero specificity, so motion.css (and its reduced-motion values) win */
-  --ease-out: cubic-bezier(.2,.8,.2,1); --ease-in-out: cubic-bezier(.65,0,.35,1);
-  --t-fast: 120ms; --t-med: 200ms; --t-slow: 320ms; --t-scene: 480ms;
-}
 .brand { color: var(--muted); }
 .brand .logo { width: 20px; height: 20px; flex: none; fill: var(--accent); overflow: visible; }
 .brand .logo rect { transform-box: fill-box; }
