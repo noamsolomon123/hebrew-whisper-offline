@@ -44,6 +44,7 @@ SEG_STEP = float(os.environ.get("HW_SEG_STEP", "2.5"))     # seconds between chu
 THRESH3 = float(os.environ.get("HW_DIAR_THRESH3", "0.6"))  # cosine distance for chunk prints
 MIN_CLEAN = 0.6                  # s of solo talk a local voice needs for a print
 MAX_PRINTS = 3000                # long recordings get a bigger chunk step
+OVL_MIN = float(os.environ.get("HW_OVL_MIN", "0.0"))   # shorter two-voice moments: the louder one
 _seg = []
 last_multi = []   # the last run(): [(start, end, speaker)] with overlaps as 2 entries (tests)
 
@@ -349,7 +350,7 @@ def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
     G = min(G, int(np.ceil(len(audio) / SEG_HOP)))
     top = np.argsort(-score, 1)
     multi = np.zeros((G, len(ks)), bool)
-    for r in (0, 1):
+    for r in range(min(2, len(ks))):
         f = np.flatnonzero(n_at[:G] > r)
         k = top[f, r]
         ok = score[f, k] > 0
@@ -358,6 +359,9 @@ def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
     one = n_at[:G] == 1
     ui[one] = top[:G][one, 0]
     ui[n_at[:G] >= 2] = SEVERAL
+    for a, z in _runs(ui == SEVERAL):    # a moment of two voices (a laugh, "yes") is not a turn
+        if (z - a) * SEG_HOP / SR < OVL_MIN:
+            ui[a:z] = top[a:z, 0]
     t0 = (991 - SEG_HOP) / 2.0 / SR      # frame f is heard around f * hop + half the field
 
     def sec(f):
@@ -385,6 +389,201 @@ def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
     return turns, emb, known_of
 
 
+VAD_CUTS = int(os.environ.get("HW_VAD_CUTS", "1"))
+SPEC_P = float(os.environ.get("HW_SPEC_P", "0.1"))   # share of nearest neighbours kept per print
+SPEC_MERGE = float(os.environ.get("HW_SPEC_MERGE", "0.7"))   # centre similarity = same person
+SPEC_MAX = 12          # most speakers spectral clustering will find on its own
+CLUSTER = os.environ.get("HW_CLUSTER", "spectral")
+
+
+def _kmeans(X, k, seed=0, iters=50, tries=5):
+    rng = np.random.default_rng(seed)
+    best, bl = None, np.inf
+    for _ in range(tries):
+        C = [X[rng.integers(len(X))]]
+        for _ in range(1, k):   # k-means++ start
+            d = np.min(((X[:, None, :] - np.array(C)[None]) ** 2).sum(-1), 1)
+            C.append(X[rng.choice(len(X), p=d / d.sum()) if d.sum() > 0 else rng.integers(len(X))])
+        C = np.array(C)
+        for _ in range(iters):
+            lab = ((X[:, None, :] - C[None]) ** 2).sum(-1).argmin(1)
+            new = np.array([X[lab == j].mean(0) if (lab == j).any() else C[j] for j in range(k)])
+            if np.allclose(new, C):
+                break
+            C = new
+        loss = ((X - C[lab]) ** 2).sum()
+        if loss < bl:
+            best, bl = lab, loss
+    return best
+
+
+def _spectral(E, num=None, p=None):
+    """Spectral clustering of voice prints: keep each print's nearest SPEC_P neighbours, the
+    number of speakers from the biggest eigen-gap of the graph Laplacian (or `num`)."""
+    n = len(E)
+    if n < 3:
+        return np.zeros(n, int)
+    A = E @ E.T
+    np.fill_diagonal(A, 0)
+    keep = max(2, int(round((SPEC_P if p is None else p) * n)))
+    thr = -np.sort(-A, 1)[:, keep - 1:keep]
+    B = (A >= thr).astype(np.float32) * np.maximum(A, 0)
+    B = (B + B.T) / 2
+    d = B.sum(1)
+    d[d == 0] = 1e-9
+    L = np.diag(d) - B
+    Dm = 1 / np.sqrt(d)
+    Ln = Dm[:, None] * L * Dm[None, :]
+    w, V = np.linalg.eigh(Ln)
+    if num:
+        k = min(num, n)
+    else:
+        m = min(SPEC_MAX, n - 1)
+        k = int(np.argmax(np.diff(w[1:m + 1]))) + 2   # >= 2; one voice is found below
+    if k <= 1:
+        return np.zeros(n, int)
+    X = V[:, :k]
+    X = X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-9)
+    lab = _kmeans(X, k)
+    while not num:   # two groups whose voices are this alike are one person
+        ks = sorted(set(lab.tolist()))
+        if len(ks) < 2:
+            break
+        C = np.stack([E[lab == j].mean(0) for j in ks])
+        C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
+        S = C @ C.T
+        np.fill_diagonal(S, -1)
+        i, j = divmod(int(S.argmax()), len(ks))
+        if S[i, j] < SPEC_MERGE:
+            break
+        lab[lab == ks[j]] = ks[i]
+    return lab
+
+
+REFINE = int(os.environ.get("HW_REFINE", "0"))
+PIECE = float(os.environ.get("HW_PIECE", "3.0"))   # v3: longest piece of solo talk per voice print
+
+
+def _run_v3p(audio, progress=None, thresh=None, num=None, known=None):
+    """v3 by pieces: the segmentation gives, per frame, how many talk and where the voice
+    changes; solo talk is cut at every change (and at most PIECE s), one print per piece, the
+    pieces are clustered like v2. Frames where >= 2 talk -> SEVERAL."""
+    thresh = THRESH if thresh is None else thresh
+    dur_s = len(audio) / SR
+    with _lock:
+        starts, act, pad = _segment(audio, SEG_STEP, progress)
+        F = act.shape[1]
+        G = starts[-1] // SEG_HOP + F
+        cnt = np.zeros(G, np.float32)
+        cov = np.zeros(G, np.float32)
+        votes = np.zeros(G + 1, np.float32)
+        for c, s0 in enumerate(starts):
+            o = s0 // SEG_HOP
+            cov[o:o + F] += 1
+            n = act[c].sum(-1)
+            cnt[o:o + F] += n
+            solo = np.flatnonzero(n == 1)
+            if len(solo) > 1:
+                who = act[c, solo].argmax(-1)
+                ch = solo[1:][who[1:] != who[:-1]]
+                votes[o + ch] += 1
+        G = min(G, int(np.ceil(len(audio) / SEG_HOP)))
+        cov = np.maximum(cov[:G], 1)
+        n_at = np.minimum(np.rint(cnt[:G] / cov).astype(int), 2)
+        # a change heard by >= 30% of the chunks around it (votes spread over +-5 frames)
+        v = np.convolve(votes[:G], np.ones(11), "same")
+        marks = []
+        for a, z in _runs(v >= np.maximum(1, 0.3 * cov)):
+            marks.append(a + int(np.argmax(v[a:z])))
+        cut = np.zeros(G, bool)
+        cut[marks] = True
+        if VAD_CUTS:   # a short pause (Silero VAD) inside solo talk may be a change of voice too
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+            regs = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=160))
+            for r0, r1 in zip(regs, regs[1:]):
+                m = (r0["end"] + r1["start"]) // 2 // SEG_HOP
+                if m < G:
+                    cut[m] = True
+        wins, pieces = [], []
+        # clustering is quadratic: a long recording gets longer pieces (about <= MAX_WINS)
+        piece = max(PIECE, (n_at == 1).sum() * SEG_HOP / SR / MAX_WINS)
+        for a, z in _runs(n_at == 1):
+            b = [a] + [int(m) for m in np.flatnonzero(cut[a:z]) + a if m > a] + [z]
+            for p, q in zip(b, b[1:]):
+                L = (q - p) * SEG_HOP / SR
+                if L < 0.4:
+                    continue
+                k = max(1, int(np.ceil(L / piece)))
+                e = np.linspace(p, q, k + 1).astype(int)
+                for x, y in zip(e, e[1:]):
+                    pieces.append((x, y))
+                    wins.append((x * SEG_HOP, min(len(audio), y * SEG_HOP)))
+        E = _embed(pad, wins, (lambda x: progress(15 + 0.8 * x)) if progress else None) if wins else None
+    del last_multi[:]
+    if not wins:
+        return [], {}, {}
+    people, pin = _pins(E, known)
+    dur = np.array([(z - a) / SR for a, z in wins])
+    if len(wins) < 2:
+        lab = np.zeros(len(wins), int)
+    elif CLUSTER == "spectral" and pin is None:
+        lab = _spectral(E, num)
+    else:
+        lab = _cluster(E, thresh, num, pin, dur)
+    who = {}
+    if pin is not None:
+        for c in set(lab):
+            p = pin[(lab == c) & (pin >= 0)]
+            if len(p):
+                who[int(c)] = int(np.bincount(p).argmax())
+    lab = _fold_small(E, lab, dur, num, keep=list(who))
+    for _ in range(REFINE):   # each piece to the nearest speaker centre (fixes chained merges)
+        ks = sorted(set(int(c) for c in lab))
+        C = np.stack([E[lab == k].mean(0) for k in ks])
+        C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
+        lab = np.array(ks)[(E @ C.T).argmax(1)]
+    lab = _smooth(lab, wins)
+    # frames: pieces carry their label; other talk (short bits) takes the nearest piece's
+    ui = np.full(G, -1)
+    for (x, y), c in zip(pieces, lab):
+        ui[x:y] = c
+    pc = np.array([(x + y) // 2 for x, y in pieces])
+    rest = np.flatnonzero((n_at == 1) & (ui == -1))
+    if len(rest):
+        ui[rest] = lab[np.abs(rest[:, None] - pc[None, :]).argmin(1)] if len(rest) * len(pc) < 5e7 else \
+            lab[np.clip(np.searchsorted(pc, rest), 0, len(pc) - 1)]
+    multi = []
+    for a, z in _runs(n_at >= 2):
+        i = int(np.searchsorted(pc, a))
+        nb = {int(lab[j]) for j in (i - 1, i) if 0 <= j < len(pc)}   # the voices before and after
+        multi += [(a, z, c) for c in nb]
+        if (z - a) * SEG_HOP / SR >= OVL_MIN:
+            ui[a:z] = SEVERAL
+        else:
+            ui[a:z] = lab[i - 1] if i > 0 else lab[0]
+    t0 = (991 - SEG_HOP) / 2.0 / SR
+
+    def sec(f):
+        return round(min(dur_s, f * SEG_HOP / SR + t0), 3)
+
+    order, turns = {}, []
+    for a, z in _runs(ui != -1):
+        sg = ui[a:z]
+        cuts = np.flatnonzero(np.diff(sg)) + 1
+        for p, q in zip(np.concatenate([[0], cuts]), np.concatenate([cuts, [len(sg)]])):
+            k = int(sg[p])
+            if k >= 0:
+                k = order.setdefault(k, len(order))
+            turns.append((sec(a + p), sec(a + q), k))
+    single = [(a, z, k) for a, z, k in turns if k >= 0]
+    last_multi[:] = sorted(single + [(sec(a), sec(z), order[c]) for a, z, c in multi if c in order])
+    emb = {order[c]: E[lab == c] for c in order}
+    known_of = {order[c]: people[p] for c, p in who.items() if c in order}
+    if progress:
+        progress(100.0)
+    return turns, emb, known_of
+
+
 def run(audio, progress=None, thresh=None, num=None, known=None, method=None):
     """-> (turns [(start_sec, end_sec, speaker)], {speaker: prints}, {speaker: voice id}).
     num = how many took part (None = find out); known = saved people [(voice id, centroid)].
@@ -393,7 +592,9 @@ def run(audio, progress=None, thresh=None, num=None, known=None, method=None):
     method = method or METHOD
     if method != "v2" and seg_available():
         try:
-            return _run_v3(audio, progress, thresh, num, known)
+            if method == "v3c":
+                return _run_v3(audio, progress, thresh, num, known)
+            return _run_v3p(audio, progress, thresh, num, known)
         except Exception as e:   # never lose the speakers to the new path: the old one below
             print("  speakers v3 failed (%s), using v2" % (str(e).splitlines() or [repr(e)])[0][:200])
     del last_multi[:]

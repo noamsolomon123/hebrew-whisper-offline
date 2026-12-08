@@ -105,7 +105,8 @@ def per_segment(truth, segs, spk):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--thresh", default=str(diarize.THRESH))
+    ap.add_argument("--thresh", default="", help="default: the method's own")
+    ap.add_argument("--method", default="", help="v3 (overlap-aware) or v2; default: what the app uses")
     ap.add_argument("--voices", default="")
     ap.add_argument("--whisper", action="store_true")
     args = ap.parse_args()
@@ -113,15 +114,15 @@ def main():
     srcs = [decode_audio(v, sampling_rate=SR) for v in voices]
     if args.whisper:
         import transcribe
-    for th in [float(x) for x in args.thresh.split(",")]:
+    for th in [float(x) for x in args.thresh.split(",")] if args.thresh else [None]:
         tot = []
-        print("threshold %.2f" % th)
+        print("threshold %s, method %s" % (th, args.method or diarize.METHOD))
         for name, idx, seed in CASES:
             if max(idx) >= len(srcs):
                 continue
             audio, truth = build([srcs[i] for i in idx], seed)
             t0 = time.time()
-            turns = diarize.diarize(audio, thresh=th)
+            turns, _, _ = diarize.run(audio, thresh=th, method=args.method or None)
             dt = time.time() - t0
             found = len({s for _, _, s in turns})
             acc = frames(truth, turns, len(audio) / SR)

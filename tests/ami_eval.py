@@ -152,7 +152,7 @@ def hyp_grids(method, audio, n, num):
     t0 = time.time()
     turns, _, _ = diarize.run(audio, num=num, method=method)
     dt = time.time() - t0
-    multi = diarize.last_multi if method != "v2" else turns
+    multi = diarize.last_multi
     labs = sorted({s for _, _, s in multi if s >= 0})
     H, _ = grid([(a, z, s) for a, z, s in multi if s >= 0], n, labs)
     ui = np.full(n, -1)
