@@ -305,6 +305,8 @@ def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
     del last_multi[:]
     if len(E) == 0:
         return [], {}, {}
+    # chunks overlap: each second of talk is in SEG_WIN / step chunks, so count it once
+    dur = dur * min(1.0, float(starts[1] - starts[0]) / SEG_WIN if len(starts) > 1 else 1.0)
     people, pin = _pins(E, known)
     if len(E) > 1:
         lab = _cluster(E, thresh, num, pin, dur)
@@ -465,6 +467,77 @@ def assign(segs, turns):
         else:
             mid = (a + z) / 2
             out.append(min(turns, key=lambda t: abs((t[0] + t[1]) / 2 - mid))[2])
+    return out
+
+
+SPLIT_SEC = 1.0   # a speaker change inside a Whisper segment splits it if both sides last this long
+
+
+def split_at_turns(segs, words, turns):
+    """Whisper segments that hold a clear change of speaker (by the word times) are cut in two
+    (or more) at the word where the speaker changes. Only segments whose words line up one to one
+    with the text are touched. -> new [(start, end, text)]."""
+    if not words or len({s for _, _, s in turns if s >= 0}) < 2:
+        return list(segs)
+    T = sorted(turns)
+    starts = np.array([t[0] for t in T])
+
+    def who(a, z):
+        cover = {}
+        i = max(0, int(np.searchsorted(starts, a)) - 50)
+        for ta, tz, s in T[i:]:
+            if ta >= z:
+                break
+            o = min(z, tz) - max(a, ta)
+            if o > 0:
+                cover[s] = cover.get(s, 0) + o
+        return max(cover, key=cover.get) if cover else None
+
+    W = sorted(words, key=lambda w: w[0])
+    wst = np.array([w[0] for w in W])
+    out = []
+    for seg in segs:
+        a, z, text = seg[0], seg[1], seg[2]
+        toks = str(text).split()
+        i0, i1 = int(np.searchsorted(wst, a - 0.25)), int(np.searchsorted(wst, z + 0.05))
+        mine = W[i0:i1]
+        if len(mine) != len(toks) or len(toks) < 4:
+            out.append(tuple(seg[:3]))
+            continue
+        lab = [who(w[0], w[1]) for w in mine]
+        for k in range(len(lab)):              # words with no label take the one before
+            if lab[k] is None:
+                lab[k] = lab[k - 1] if k else next((x for x in lab if x is not None), None)
+        runs = []                              # [first word, last word, label]
+        for k, s in enumerate(lab):
+            if runs and runs[-1][2] == s:
+                runs[-1][1] = k
+            else:
+                runs.append([k, k, s])
+        changed = True
+        while changed and len(runs) > 1:       # short runs join the longer neighbour
+            changed = False
+            for r, (p, q, s) in enumerate(runs):
+                if mine[q][1] - mine[p][0] >= SPLIT_SEC and q - p >= 1:
+                    continue
+                nb = [x for x in (r - 1, r + 1) if 0 <= x < len(runs)]
+                t = max(nb, key=lambda x: mine[runs[x][1]][1] - mine[runs[x][0]][0])
+                runs[t][0], runs[t][1] = min(runs[t][0], p), max(runs[t][1], q)
+                del runs[r]
+                merged = []
+                for x in runs:
+                    if merged and merged[-1][2] == x[2]:
+                        merged[-1][1] = x[1]
+                    else:
+                        merged.append(x)
+                runs, changed = merged, True
+                break
+        if len(runs) < 2:
+            out.append(tuple(seg[:3]))
+            continue
+        for r, (p, q, s) in enumerate(runs):
+            out.append((a if r == 0 else float(mine[p][0]), z if r == len(runs) - 1 else float(mine[q][1]),
+                        " ".join(toks[p:q + 1])))
     return out
 
 

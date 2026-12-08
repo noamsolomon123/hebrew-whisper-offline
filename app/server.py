@@ -235,7 +235,9 @@ def transcribe_job(job):
         dkw = {}
         for extra in R.run_hooks("diarize_kwargs", job):
             dkw.update(extra or {})
-        job["spk"] = engine.find_speakers(segs, **dkw)
+        job["spk"] = engine.find_speakers(segs, split=True, **dkw)
+        if engine.state.get("segs"):   # cut at changes of speaker: the labels match these
+            job["segments"] = [[a, z, t] for a, z, t in engine.state.pop("segs")]
         if engine.state.get("words") is not None:
             job["words"] = engine.state.pop("words")
         R.run_hooks("after_transcribe", job)

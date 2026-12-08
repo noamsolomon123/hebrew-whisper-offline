@@ -118,6 +118,30 @@ def test_text_with_names():
     assert transcribe.plain_text(segs, [0, 1, 1]).startswith("דובר 1: שלום")
 
 
+def test_several_speakers_label():
+    import diarize
+    import transcribe
+    segs = [[0, 1, "שלום"], [1, 2, "היי"], [2, 3, "מה נשמע"]]
+    assert transcribe.plain_text(segs, [0, -2, 1]) == "דובר 1: שלום\n\nכמה דוברים: היי\n\nדובר 2: מה נשמע"
+    assert transcribe.labeled(segs, [0, -2, 1])[1][2] == "(כמה דוברים): היי"
+    turns = [(0, 1, 0), (1, 2, diarize.SEVERAL), (2, 3, 1)]
+    assert diarize.assign([(0, 1, ""), (1.1, 1.9, ""), (2, 3, "")], turns) == [0, -2, 1]
+    assert diarize.assign([(0, 3, "")], [(0, 1, 0), (1, 3, -2)]) is None   # one voice + overlap
+    assert diarize.count([0, -2, 1, 1]) == 2
+
+
+def test_split_at_turns():
+    import diarize
+    turns = [(0, 2.0, 0), (2.0, 4.0, 1), (4.0, 4.3, 0), (4.3, 6.0, 1)]
+    words = [(0.1 + 0.5 * i, 0.5 + 0.5 * i, "w%d" % i, 0.9) for i in range(12)]
+    segs = [(0.1, 6.0, " ".join("w%d" % i for i in range(12)))]
+    out = diarize.split_at_turns(segs, words, turns)
+    assert [s[2] for s in out] == ["w0 w1 w2 w3", "w4 w5 w6 w7 w8 w9 w10 w11"], out   # 0.3 s blip ignored
+    assert out[0][0] == 0.1 and out[-1][1] == 6.0
+    assert diarize.assign(out, turns) == [0, 1]
+    assert diarize.split_at_turns([(0.1, 6.0, "a b")], words, turns) == [(0.1, 6.0, "a b")]   # words do not line up
+
+
 # ---------------------------------------------------------------- voices
 
 def _cloud(center, n, rng, spread=0.35):

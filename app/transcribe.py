@@ -181,10 +181,14 @@ def transcribe(path, on_progress=None, prompt=None, hotwords=None, words=False, 
         return run(path, "cpu", on_progress, **kw)
 
 
-def find_speakers(segs, on_progress=None, num=None, known=None):
-    """Speaker number per segment (0, 1, ...) for the audio transcribed last, or None when one
-    voice was heard (or speaker detection is not installed). Never fails the transcript."""
+def find_speakers(segs, on_progress=None, num=None, known=None, split=False):
+    """Speaker number per segment (0, 1, ...; -2 = several at once) for the audio transcribed
+    last, or None when one voice was heard (or speaker detection is not installed). Never fails
+    the transcript. split=True (needs the word times of the last transcribe): a segment holding a
+    change of speaker is cut at that word; the new segments are left in state["segs"] and the
+    labels returned match them."""
     audio, state["audio"] = state.get("audio"), None
+    state["segs"] = None
     state["emb"] = state["known_of"] = None
     if audio is None or not segs:
         return None
@@ -195,6 +199,11 @@ def find_speakers(segs, on_progress=None, num=None, known=None):
             return None
         t0 = time.time()
         turns, emb, known_of = diarize.run(audio, on_progress, num=num, known=known)
+        if split and state.get("words"):
+            new = diarize.split_at_turns(segs, state["words"], turns)
+            if len(new) != len(segs):
+                print("  speakers: %d segments split at a change of speaker" % (len(new) - len(segs)))
+                segs = state["segs"] = new
         spk = diarize.assign(segs, turns)
         state["emb"], state["known_of"] = emb, known_of   # voice prints per speaker, for the voice library
         print("  speakers: %d (%.0fs)" % (diarize.count(spk), time.time() - t0))
