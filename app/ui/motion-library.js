@@ -92,7 +92,7 @@ export function enter(n, card, delay = 0) {
 }
 function leave(n, card) {
   n.classList.add("m-leaving");
-  n.setAttribute("aria-hidden", "true");
+  n.setAttribute("aria-hidden", "true"); n.inert = true;   // gone for clicks and keys at once
   const d = ms("--t-slow", 320);
   const frames = card ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: moves() ? "scale(.9)" : "none" }]
     : [{ height: n.offsetHeight + "px", opacity: 1 }, { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", transform: moves() ? "translateX(-14px)" : "none" }];

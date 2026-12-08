@@ -84,7 +84,7 @@ html.vt-panels #tl { view-transition-name: p-tl; }
 html #toast.stack { background: none; border: 0; padding: 0; box-shadow: none; opacity: 1; transform: translateX(-50%); transition: none;
   display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #toast .tst { background: var(--raise); border: 1px solid var(--line2); padding: 8px 16px; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
-  white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; animation: mo-toast-in var(--t-slow) var(--ease-out) both; }
+  white-space: normal; max-width: min(70vw, 640px); text-align: center; overflow: hidden; animation: mo-toast-in var(--t-slow) var(--ease-out) both; }
 #toast .tst.err { border-color: var(--err); box-shadow: 0 8px 24px rgba(0, 0, 0, .45), inset 3px 0 0 -1px var(--err); }
 #toast .tst.out { animation: mo-toast-out var(--t-med) var(--ease-in) forwards; }
 #toast .tst.mo-flash { animation: mo-highlight-flash 700ms var(--ease-out); }

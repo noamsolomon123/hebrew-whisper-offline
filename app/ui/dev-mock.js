@@ -272,6 +272,8 @@ window.fetch = async (url, opts) => {
     if (LIVE) { liveNow(); d.jobs = [...d.jobs, { ...LIVE.pub }]; }
     const lj = phasesNow();
     if (lj) { const { _detail, ...pub } = lj; d.jobs = [...d.jobs, pub]; if (lj.state === "queued") d.model = { model: "loading", device: null, error: null }; }
+    // dev PCs have no model: pretend the engine is ready (so &empty shows the real empty state); &noengine keeps the real error
+    if (d.model && d.model.model === "error" && !Q.has("noengine")) d.model = { model: "ready", device: "cuda", error: null };
     if (Q.has("loading")) d.model = { model: "loading", device: null, error: null };   // engine-not-ready screens
     if (Q.has("empty")) { d.jobs = []; d.project = { id: null, name: "", dirty: false, restored: false }; }
     return json(d);

@@ -23,7 +23,7 @@ const A = {
   hovC: null, hovA: 0, hovLast: null,
   selA: 0, selLast: null,         // range overlay alpha + last range (for fade out)
   mk: { in: { t: null, start: 0 }, out: { t: null, start: 0 } },
-  prevCuts: [], spkSig: "",
+  prevCuts: [], spkPrev: [],
 };
 const REVEAL_MS = 500, CUT_MS = 300, FADE_MS = 280, MARK_MS = 180;
 const easeOut = p => 1 - Math.pow(1 - p, 3);
@@ -81,14 +81,15 @@ async function loadPeaks() {
     }
   } catch (e) { V.peaksPending = false; V.peaksNA = isNA(e); V.peaksFor = isNA(e) ? j.id : null; dirty(); }
 }
-const spkSig = j => j && j.spk ? j.spk.length + ":" + j.spk.join(",") : "";
+// speakers re-split: a label we already drew changed (live polls only append, so they never crossfade)
+const spkChanged = (j, prev) => { const s = (j && j.spk) || []; return s.length < prev.length || prev.some((k, i) => s[i] !== k) || (j && j.state === "done" && s.length !== prev.length && prev.length > 0); };
 on("job", switched => {
   const d = dur(), j = S.job;
   // new job, or the duration became known/grew while the whole recording was in view (live transcription): fit
   if (switched || (d !== V.lastDur && V.span >= (V.lastDur || 0) - 0.05)) { A.tgt = null; V.t0 = 0; V.span = d; }
   if (switched) { V.peaksFor = null; A.fade = null; A.band = null; A.laneH = null; A.hovC = null; A.hovA = 0; A.selA = 0; A.selLast = null; }
-  else if (spkSig(j) !== A.spkSig) snapshot(FADE_MS + 80);   // re-split speakers: colours crossfade
-  A.spkSig = spkSig(j); A.prevCuts = cuts().map(c => [c[0], c[1]]);
+  else if (spkChanged(j, A.spkPrev)) snapshot(FADE_MS + 80);   // re-split speakers: colours crossfade
+  A.spkPrev = (j && j.spk) ? j.spk.slice() : []; A.prevCuts = cuts().map(c => [c[0], c[1]]);
   V.lastDur = d; clampView(); loadPeaks(); dirty();
 });
 on("cuts", () => {
@@ -120,11 +121,11 @@ function subtract(xs, ys) {
 // Keep a copy of the current static layer; draw() fades / curtains it away over the fresh one.
 function snapshot(ms, clips) {
   if (reduced() || !V.layer || !V.w) return;
-  if (V.dirty) drawStatic();
+  // copy the layer as it is (the OLD look); if it was drawn for another view, drawFade drops it
   if (A.fade && !clips && !A.fade.clips && A.fade.t0 === V.t0 && A.fade.span === V.span) return;   // a crossfade is already running
   const img = new OffscreenCanvas(V.layer.width, V.layer.height);
   img.getContext("2d").drawImage(V.layer, 0, 0);
-  A.fade = { img, t0: V.t0, span: V.span, start: performance.now(), dur: ms, clips: clips || null };
+  A.fade = { img, t0: V.lt0, span: V.lspan, start: performance.now(), dur: ms, clips: clips || null };
   kick();
 }
 
@@ -142,7 +143,7 @@ function drawStatic() {
   const g = V.layer.getContext("2d");
   g.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
   g.fillStyle = "#1a1a1c"; g.fillRect(0, 0, V.w, V.h);
-  V.dirty = false;
+  V.dirty = false; V.lt0 = V.t0; V.lspan = V.span;   // the view this layer shows (snapshot() needs it)
   const j = S.job, d = dur();
   if (!j || !d) return;
   const lanes = spkLanes(), LT = laneTarget(lanes.length);
@@ -413,6 +414,3 @@ $("#tZoomIn").onclick = () => zoom(0.6);
 $("#tZoomOut").onclick = () => zoom(1 / 0.6);
 $("#tFit").onclick = fit;
 
-// test hook: lets scripted checks see whether the loop is idle
-window.__tlMotion = () => ({ raf: !!A.raf, tgt: !!A.tgt, rev: A.rev, fade: !!A.fade, t0: V.t0, span: V.span, band: A.band });
-window.__tlBench = n => { const t = performance.now(); for (let i = 0; i < n; i++) { V.dirty = true; draw(); } return (performance.now() - t) / n; };

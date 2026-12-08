@@ -7,7 +7,7 @@ import { morph, selIndicator, barHtml, stepsHtml, pctOf, progressLine, updateCar
 
 const lb = $("#libBody");
 const L = { hist: [], q: "", hits: null, searchNA: false, last: "", mode: "" };
-const placeSel = selIndicator(lb, () => lb.querySelector('[role="listbox"] .item.sel[data-id]'));
+const placeSel = selIndicator(lb, () => lb.querySelector('[role="listbox"] .item.sel[data-id]:not(.m-leaving)'));
 // keyed patch: rows stay the same nodes, so progress eases, new rows slide in, removed rows collapse
 function set(html) {
   if (html === L.last) return;
@@ -99,8 +99,8 @@ function localSearch(q) {   // fallback: only the open project's recordings
 $("#gq").addEventListener("input", e => { L.q = e.target.value.trim(); L.hits = null; renderLib(); if (L.q) runSearch(); });
 $("#gq").addEventListener("keydown", e => {
   if (e.key === "Escape") { e.target.value = ""; L.q = ""; renderLib(); e.target.blur(); }
-  if (e.key === "Enter") lb.querySelector(".hit")?.click();
-  if (e.key === "ArrowDown") { e.preventDefault(); lb.querySelector(".item")?.focus(); }
+  if (e.key === "Enter") lb.querySelector(".hit:not(.m-leaving)")?.click();
+  if (e.key === "ArrowDown") { e.preventDefault(); lb.querySelector(".item:not(.m-leaving)")?.focus(); }
   e.stopPropagation();
 });
 export const focusSearch = () => { const g = $("#gq"); g.focus(); g.select(); };
@@ -114,7 +114,11 @@ lb.addEventListener("click", e => {
   const hit = e.target.closest("[data-hit]");
   if (hit) { const h = L.hits[+hit.dataset.hit]; return openProject(h.pid || S.project.id, h.job, h.start); }
   const it = e.target.closest("[data-id]");
-  if (it && !it.dataset.id.startsWith("u")) return selectJob(it.dataset.id);
+  if (it && !it.dataset.id.startsWith("u")) {
+    // the person page is open: clicking the meeting that is already selected brings it back
+    if (it.dataset.id === S.sel && $("#tx").classList.contains("personview")) emit("view", localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");
+    return selectJob(it.dataset.id);
+  }
   const p = e.target.closest("[data-p]");
   if (p) openProject(p.dataset.p, null);
 });
@@ -123,7 +127,7 @@ lb.addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); it.click(); }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault(); e.stopPropagation();
-    const xs = [...lb.querySelectorAll(".item")], n = xs[xs.indexOf(it) + (e.key === "ArrowDown" ? 1 : -1)];
+    const xs = [...lb.querySelectorAll(".item:not(.m-leaving)")], n = xs[xs.indexOf(it) + (e.key === "ArrowDown" ? 1 : -1)];
     n && n.focus();
   }
   if (e.key === "F2" && it.dataset.id) { e.preventDefault(); e.stopPropagation(); selectJob(it.dataset.id); renameJob(); }
