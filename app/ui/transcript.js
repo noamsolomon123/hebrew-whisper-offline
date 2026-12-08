@@ -70,16 +70,17 @@ export function render(force) {
   const segs = j.segments, spk = j.spk, multi = spk && new Set(spk).size > 1;
   let html = j.edited ? `<div class="legacy">${ic("txt")}<span>להקלטה הזאת יש גם נוסח שתוקן ידנית בגרסה הקודמת של התוכנה.</span><button class="tb" data-legacy>הצגה</button></div>` : "";
   let n = 0, enter = 0;
-  const fresh = T.seen.id === j.id ? T.seen.n : segs.length;   // first sight of a job: nothing flows in
+  let fresh = T.seen.id === j.id ? T.seen.n : segs.length;   // first sight of a job: nothing flows in
+  if (segs.length - fresh > 12) fresh = segs.length;   // a big batch in one poll: just show it
   for (let i = 0; i < segs.length;) {
     const k = spk ? spk[i] : -1;
     let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30 && segs[e + 1][0] - segs[i][0] < 90) e++;
-    html += `<div class="para${i >= fresh ? " enter" : ""}" data-p="${n++}"${i >= fresh ? ` style="--i:${enter}"` : ""}><div class="who">` +
+    html += `<div class="para${i >= fresh ? " enter" : ""}" data-p="${n++}"${i >= fresh ? ` style="--i:${Math.min(enter, 8)}"` : ""}><div class="who">` +
       (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></button>` : "") +
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;
     for (let s = i; s <= e; s++) {
       const sw = T.segWords[s];
-      const nu = s >= fresh ? ` enter" style="--i:${enter++}` : "";
+      const nu = s >= fresh ? ` enter" style="--i:${Math.min(enter++, 8)}` : "";
       html += `<span class="seg${sw.real ? "" : " rough"}${nu}" data-i="${s}">` + sw.w.map(w => `<span class="w${w[3] != null && w[3] < LOW ? " lowc" : ""}">${esc(w[2])}</span>`).join(" ") + "</span> ";
     }
     html += (e === segs.length - 1 && j.state === "running" ? '<span class="live-cursor"></span>' : "") + "</div></div>";
