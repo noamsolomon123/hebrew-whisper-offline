@@ -53,7 +53,8 @@ document.addEventListener("keydown", e => {
     if (hasRange() || S.inPt != null || S.outPt != null) { setRange(null); getSelection().removeAllRanges(); }
     return;
   }
-  if (k === "Space" && el && el.tagName === "BUTTON") return;
+  // Premiere habit: Space always plays, even right after clicking a button (dialogs return above; Enter still presses)
+  if (k === "Space" && el && el.tagName === "BUTTON") { e.preventDefault(); el.blur(); return player.toggle(); }
   const onList = el && el.closest && el.closest("#lib");
   switch (k) {
     case "Space": e.preventDefault(); return player.toggle();
