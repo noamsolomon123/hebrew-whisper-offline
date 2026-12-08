@@ -1,11 +1,20 @@
-# Who spoke when ("speaker 1 / speaker 2"), offline, CPU only.
+# Who spoke when ("speaker 1 / speaker 2", or "several at once"), offline, CPU only.
 #
-#   speech (faster-whisper's Silero VAD) -> windows of ~WIN s -> a voice print per window
-#   (3D-Speaker CAM++, ONNX, via sherpa-onnx) -> average-linkage clustering on cosine similarity
-#   -> tiny clusters folded into the nearest real speaker -> lone flips smoothed away.
-# Then every Whisper segment gets the speaker that covers most of it.
+# v3 (default when <install>\model-diar\segmentation.onnx is there):
+#   pyannote segmentation-3.0 (ONNX, onnxruntime) on 10 s chunks every SEG_STEP s -> per 17 ms
+#   frame: how many talk (0, 1, 2) and where the voice changes -> solo talk cut at every change
+#   and at short pauses (Silero VAD), pieces of <= PIECE s -> a voice print per piece (3D-Speaker
+#   CAM++, sherpa-onnx) -> spectral clustering (speaker count from the eigen-gap, or the count
+#   the user gave; near-identical groups merged) -> tiny clusters folded, lone flips smoothed.
+#   Frames where >= 2 talk (>= OVL_MIN s) get SEVERAL (-2) = "כמה דוברים".
+#   With saved people (voice library) the clustering is v2's library-guided one.
+# v2 (fallback; no segmentation model or HW_DIAR_METHOD=v2): Silero VAD -> ~WIN s windows ->
+#   CAM++ prints -> average-linkage clustering -> fold -> smooth. No overlap handling.
+# Then every Whisper segment gets the speaker heard most inside it (a segment holding a clear
+# change of speaker is first cut at that word, see split_at_turns).
 #
-# Measured on a made-up dialog of Hebrew voices with known turns (tests/diar_eval.py).
+# Measured on real far-field meetings (AMI, one table mic: tests/ami_eval.py, docs/diar-v3-report.md)
+# and on made-up Hebrew TTS dialogs (tests/diar_eval.py).
 # Needs: pip sherpa-onnx, and <install>\model-diar\speaker.onnx. Missing either -> no labels,
 # the transcript is still made.
 
@@ -30,21 +39,14 @@ GUIDE_MARGIN = 0.12
 KEEP_KNOWN_SEC = 2.0   # a saved person who said only a sentence still keeps their own label
 _lock = threading.Lock()   # one diarization at a time (shared extractor + `last`)
 
-# v3 (overlap-aware): pyannote segmentation-3.0 (ONNX) on sliding 10 s chunks says, per 17 ms
-# frame, which of up to 3 local voices talk (alone or two at once). One voice print per (chunk,
-# local voice) from the frames where that voice talks ALONE; prints are clustered as above; each
-# chunk's voices then get distinct global speakers; frames are rebuilt from all chunks covering
-# them with the per-frame number of talkers. >= 2 talkers -> SEVERAL ("כמה דוברים").
+# v3, overlap-aware (see the top of the file)
 SEG_MODEL = os.environ.get("HW_SEG_MODEL") or os.path.join(ROOT, "model-diar", "segmentation.onnx")
 METHOD = os.environ.get("HW_DIAR_METHOD", "v3")
 SEVERAL = -2
 SEG_WIN = 160000                 # 10 s chunks (the model's training size)
 SEG_HOP = 270                    # samples per output frame
 SEG_STEP = float(os.environ.get("HW_SEG_STEP", "2.5"))     # seconds between chunk starts
-THRESH3 = float(os.environ.get("HW_DIAR_THRESH3", "0.6"))  # cosine distance for chunk prints
-MIN_CLEAN = 0.6                  # s of solo talk a local voice needs for a print
-MAX_PRINTS = 3000                # long recordings get a bigger chunk step
-OVL_MIN = float(os.environ.get("HW_OVL_MIN", "0.0"))   # shorter two-voice moments: the louder one
+OVL_MIN = float(os.environ.get("HW_OVL_MIN", "0.3"))   # shorter two-voice moments: the louder one
 _seg = []
 last_multi = []   # the last run(): [(start, end, speaker)] with overlaps as 2 entries (tests)
 
@@ -256,139 +258,6 @@ def _runs(m):
     return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)))
 
 
-def _local_prints(pad, starts, act, progress=None):
-    """One voice print per (chunk, local voice) from the frames it talks alone.
-    -> (E (n, dim), owner [(chunk, local)], seconds of solo talk per print)."""
-    ex = _extractor()
-    solo = act.sum(-1) == 1
-    jobs = []
-    for c, s0 in enumerate(starts):
-        for l in range(act.shape[2]):
-            m = act[c, :, l] & solo[c]
-            if m.sum() * SEG_HOP / SR >= MIN_CLEAN:
-                jobs.append((c, l, m))
-    E = np.zeros((len(jobs), ex.dim), np.float32)
-    dur = np.zeros(len(jobs))
-    for i, (c, l, m) in enumerate(jobs):
-        s0 = starts[c]
-        x = np.concatenate([pad[s0 + a * SEG_HOP:s0 + b * SEG_HOP] for a, b in _runs(m)])
-        st = ex.create_stream()
-        st.accept_waveform(SR, x)
-        st.input_finished()
-        v = np.asarray(ex.compute(st), np.float32)
-        E[i] = v / (np.linalg.norm(v) + 1e-9)
-        dur[i] = len(x) / SR
-        if progress and i % 50 == 0:
-            progress(15.0 + 80.0 * i / len(jobs))
-    return E, [(c, l) for c, l, _ in jobs], dur
-
-
-def _distinct(E, idx, lab, cents):
-    """Two voices of one chunk are two people: if they got the same cluster, the pairing with
-    the best total similarity to distinct clusters wins."""
-    import itertools
-    ks = list(cents)
-    if len(idx) < 2 or len({lab[i] for i in idx}) == len(idx) or len(ks) < len(idx):
-        return
-    S = {(i, k): float(E[i] @ cents[k]) for i in idx for k in ks}
-    best = max(itertools.permutations(ks, len(idx)), key=lambda p: sum(S[i, k] for i, k in zip(idx, p)))
-    for i, k in zip(idx, best):
-        lab[i] = k
-
-
-def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
-    thresh = THRESH3 if thresh is None else thresh
-    dur_s = len(audio) / SR
-    step = max(SEG_STEP, dur_s / (MAX_PRINTS / 2.0))
-    with _lock:
-        starts, act, pad = _segment(audio, step, progress)
-        E, owner, dur = _local_prints(pad, starts, act, progress)
-    del last_multi[:]
-    if len(E) == 0:
-        return [], {}, {}
-    # chunks overlap: each second of talk is in SEG_WIN / step chunks, so count it once
-    dur = dur * min(1.0, float(starts[1] - starts[0]) / SEG_WIN if len(starts) > 1 else 1.0)
-    people, pin = _pins(E, known)
-    if len(E) > 1:
-        lab = _cluster(E, thresh, num, pin, dur)
-    else:
-        lab = np.zeros(1, int)
-    who = {}
-    if pin is not None:
-        for c in set(lab):
-            p = pin[(lab == c) & (pin >= 0)]
-            if len(p):
-                who[int(c)] = int(np.bincount(p).argmax())
-    lab = _fold_small(E, lab, dur, num, keep=list(who))
-    cents = {}
-    for c in set(lab):
-        v = E[lab == c].mean(0)
-        cents[int(c)] = v / (np.linalg.norm(v) + 1e-9)
-    by_chunk = {}
-    for i, (c, l) in enumerate(owner):
-        by_chunk.setdefault(c, []).append(i)
-    for idx in by_chunk.values():
-        _distinct(E, idx, lab, cents)
-    # frames: every chunk votes for its voices' global speakers and for how many talk
-    ks = sorted(cents)
-    col = {k: j for j, k in enumerate(ks)}
-    F = act.shape[1]
-    G = starts[-1] // SEG_HOP + F
-    score = np.zeros((G, len(ks)), np.float32)
-    cnt = np.zeros(G, np.float32)
-    cov = np.zeros(G, np.float32)
-    for c, s0 in enumerate(starts):
-        o = s0 // SEG_HOP
-        cov[o:o + F] += 1
-        cnt[o:o + F] += act[c].sum(-1)
-    for i, (c, l) in enumerate(owner):
-        o = starts[c] // SEG_HOP
-        score[o:o + F, col[int(lab[i])]] += act[c, :, l]
-    cov = np.maximum(cov, 1)
-    score /= cov[:, None]
-    n_at = np.minimum(np.rint(cnt / cov).astype(int), min(2, len(ks)))
-    G = min(G, int(np.ceil(len(audio) / SEG_HOP)))
-    top = np.argsort(-score, 1)
-    multi = np.zeros((G, len(ks)), bool)
-    for r in range(min(2, len(ks))):
-        f = np.flatnonzero(n_at[:G] > r)
-        k = top[f, r]
-        ok = score[f, k] > 0
-        multi[f[ok], k[ok]] = True
-    ui = np.full(G, -1)
-    one = n_at[:G] == 1
-    ui[one] = top[:G][one, 0]
-    ui[n_at[:G] >= 2] = SEVERAL
-    for a, z in _runs(ui == SEVERAL):    # a moment of two voices (a laugh, "yes") is not a turn
-        if (z - a) * SEG_HOP / SR < OVL_MIN:
-            ui[a:z] = top[a:z, 0]
-    t0 = (991 - SEG_HOP) / 2.0 / SR      # frame f is heard around f * hop + half the field
-
-    def sec(f):
-        return round(min(dur_s, f * SEG_HOP / SR + t0), 3)
-
-    order = {}
-    turns = []
-    for a, z in _runs(ui != -1):
-        seg = ui[a:z]
-        cut = np.flatnonzero(np.diff(seg)) + 1
-        for p, q in zip(np.concatenate([[0], cut]), np.concatenate([cut, [len(seg)]])):
-            k = int(seg[p])
-            if k >= 0:
-                k = order.setdefault(ks[k], len(order))
-            turns.append((sec(a + p), sec(a + q), k))
-    for j, k in enumerate(ks):
-        if k not in order and multi[:, j].any():
-            order[k] = len(order)
-    last_multi[:] = sorted((sec(a), sec(b), order[ks[j]]) for j in range(len(ks))
-                           for a, b in _runs(multi[:, j]))
-    emb = {order[k]: E[lab == k] for k in ks if k in order}
-    known_of = {order[c]: people[p] for c, p in who.items() if c in order}
-    if progress:
-        progress(100.0)
-    return turns, emb, known_of
-
-
 VAD_CUTS = int(os.environ.get("HW_VAD_CUTS", "1"))
 SPEC_P = float(os.environ.get("HW_SPEC_P", "0.1"))   # share of nearest neighbours kept per print
 SPEC_MERGE = float(os.environ.get("HW_SPEC_MERGE", "0.7"))   # centre similarity = same person
@@ -460,11 +329,10 @@ def _spectral(E, num=None, p=None):
     return lab
 
 
-REFINE = int(os.environ.get("HW_REFINE", "0"))
 PIECE = float(os.environ.get("HW_PIECE", "3.0"))   # v3: longest piece of solo talk per voice print
 
 
-def _run_v3p(audio, progress=None, thresh=None, num=None, known=None):
+def _run_v3(audio, progress=None, thresh=None, num=None, known=None):
     """v3 by pieces: the segmentation gives, per frame, how many talk and where the voice
     changes; solo talk is cut at every change (and at most PIECE s), one print per piece, the
     pieces are clustered like v2. Frames where >= 2 talk -> SEVERAL."""
@@ -537,11 +405,6 @@ def _run_v3p(audio, progress=None, thresh=None, num=None, known=None):
             if len(p):
                 who[int(c)] = int(np.bincount(p).argmax())
     lab = _fold_small(E, lab, dur, num, keep=list(who))
-    for _ in range(REFINE):   # each piece to the nearest speaker centre (fixes chained merges)
-        ks = sorted(set(int(c) for c in lab))
-        C = np.stack([E[lab == k].mean(0) for k in ks])
-        C /= np.linalg.norm(C, axis=1, keepdims=True) + 1e-9
-        lab = np.array(ks)[(E @ C.T).argmax(1)]
     lab = _smooth(lab, wins)
     # frames: pieces carry their label; other talk (short bits) takes the nearest piece's
     ui = np.full(G, -1)
@@ -592,9 +455,7 @@ def run(audio, progress=None, thresh=None, num=None, known=None, method=None):
     method = method or METHOD
     if method != "v2" and seg_available():
         try:
-            if method == "v3c":
-                return _run_v3(audio, progress, thresh, num, known)
-            return _run_v3p(audio, progress, thresh, num, known)
+            return _run_v3(audio, progress, thresh, num, known)
         except Exception as e:   # never lose the speakers to the new path: the old one below
             print("  speakers v3 failed (%s), using v2" % (str(e).splitlines() or [repr(e)])[0][:200])
     del last_multi[:]
