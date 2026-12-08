@@ -13,7 +13,10 @@ Version: `app/version.py` (2.1.0). Design: `docs/superpowers/specs/2026-12-06-he
 the engine also stops if the window process dies. Start menu + desktop shortcuts "תמלול עברית" point at the
 exe (made by Setup, and by the app / every update install when missing). An old 1.x shortcut/bat
 (`pythonw server.py`) just starts the exe. Dev: `HW_ROOT=<install> HebrewWhisper.exe --dev` (F12 = devtools).
-Speakers: `model-diar\speaker.onnx` (3D-Speaker CAM++, sherpa-onnx 2.0.3).
+Speakers: `model-diar\speaker.onnx` (3D-Speaker CAM++, sherpa-onnx 2.0.3) + `model-diar\segmentation.onnx`
+(pyannote segmentation-3.0, 6 MB; overlap-aware "v3", people talking at once shown as "כמה דוברים";
+missing -> the older windows-only separation). Real-meeting check: `tests/ami_eval.py`, results in
+`docs/diar-v3-report.md`; synthetic: `tests/diar_eval.py`.
 
 ## Full install (first time, or when an update kit says so)
 - blackberry: `git pull`, double-click `PREPARE-ON-BLACKBERRY.bat` (~5 GB download, ~15 GB free disk)

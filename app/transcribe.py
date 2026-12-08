@@ -548,9 +548,11 @@ def selftest():
         import diarize
         if diarize.available():
             t1 = time.time()
-            n = len({s for _, _, s in diarize.diarize(load_audio(SAMPLE))})
+            n = len({s for _, _, s in diarize.diarize(load_audio(SAMPLE)) if s >= 0})
             spk_ok = n == 1
-            print("  speakers        %s (sample: %d voice, %.1fs)" % ("OK" if spk_ok else "WRONG", n, time.time() - t1))
+            print("  speakers        %s (sample: %d voice, %.1fs, %s)" % (
+                "OK" if spk_ok else "WRONG", n, time.time() - t1,
+                "overlap-aware v3" if diarize.seg_available() else "v2: model-diar\\segmentation.onnx missing"))
         else:
             spk_ok = False
             print("  speakers        MISSING (model-diar\\speaker.onnx or sherpa-onnx)")

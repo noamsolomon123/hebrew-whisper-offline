@@ -6,7 +6,8 @@
 # glues them into dialogs of 1-4 speakers; then scores app/diarize.py:
 #   frames  - share of speech time given to the right speaker (best label matching)
 #   found   - speakers found vs. speakers in the dialog
-#   --whisper also transcribes and scores per Whisper segment (what the transcript shows).
+#   --whisper also transcribes and scores per Whisper segment (what the transcript shows), before
+#             and after cutting segments at changes of speaker (split_at_turns).
 # Voices default to Hebrew TTS samples on the dev PC; pass your own with --voices.
 
 import argparse
@@ -134,9 +135,12 @@ def main():
                 with wave.open(p, "wb") as w:
                     w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
                     w.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
-                segs, _ = transcribe.transcribe(p)
+                segs, _ = transcribe.transcribe(p, words=True)
                 spk = diarize.assign(segs, turns) or [0] * len(segs)
                 line += "  segments %5.1f%%" % (100 * per_segment(truth, segs, spk))
+                cut = diarize.split_at_turns(segs, transcribe.state.get("words"), turns)
+                spk = diarize.assign(cut, turns) or [0] * len(cut)
+                line += "  split %5.1f%% (%+d)" % (100 * per_segment(truth, cut, spk), len(cut) - len(segs))
             print(line, flush=True)
             tot.append((acc, found == len(idx)))
         print("  -> mean frames %.1f%%, right count %d/%d" % (
