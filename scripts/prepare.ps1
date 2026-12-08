@@ -1,5 +1,6 @@
 # Builds the offline Hebrew Whisper bundle and encodes it to text.
 # 2.0: + shell\ (Electron desktop window, renamed HebrewWhisper.exe) + model-diar\speaker.onnx.
+# 2.3: + model-diar\segmentation.onnx (overlap-aware speakers).
 # Runs on blackberry (needs internet). Windows PowerShell 5.1. ASCII only.
 #
 #   build\HebrewWhisper\          the ready-to-run folder (python + libs + model + app + shell)
@@ -35,6 +36,10 @@ $ELECTRON_SHA = '26bf9a617d58d81772b3d68305d59ee48272969c15083c06db634a77358a8d9
 # Who said what: 3D-Speaker CAM++ voice embeddings (sherpa-onnx), 28 MB.
 $DIAR_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx'
 $DIAR_SHA = '53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b'
+# Who talks when, and when several talk at once: pyannote segmentation-3.0 (MIT) as ONNX
+# (sherpa-onnx export), 6 MB. Missing -> the app falls back to the older windows-only separation.
+$SEG_URL = 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx'
+$SEG_SHA = '220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079'
 
 
 $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
@@ -135,6 +140,17 @@ if (-not ((Test-Path -LiteralPath $diar) -and ((Sha256File $diar) -eq $DIAR_SHA)
   }
   if ((Sha256File $dl) -ne $DIAR_SHA) { Remove-Item -LiteralPath $dl -Force; Fail 'speaker.onnx hash mismatch (deleted; run again)' }
   Copy-Item -LiteralPath $dl -Destination $diar -Force
+}
+Step 'Speaker segmentation model (pyannote segmentation-3.0, 6 MB)'
+$seg = Join-Path $diarDir 'segmentation.onnx'
+if (-not ((Test-Path -LiteralPath $seg) -and ((Sha256File $seg) -eq $SEG_SHA))) {
+  $dl = Join-Path $cache 'segmentation-3.0.onnx'
+  if (-not ((Test-Path -LiteralPath $dl) -and ((Sha256File $dl) -eq $SEG_SHA))) {
+    if (Test-Path -LiteralPath $dl) { Remove-Item -LiteralPath $dl -Force }
+    Download $SEG_URL $dl
+  }
+  if ((Sha256File $dl) -ne $SEG_SHA) { Remove-Item -LiteralPath $dl -Force; Fail 'segmentation.onnx hash mismatch (deleted; run again)' }
+  Copy-Item -LiteralPath $dl -Destination $seg -Force
 }
 
 # ---- 3c. the desktop window (Electron) ------------------------------------------------

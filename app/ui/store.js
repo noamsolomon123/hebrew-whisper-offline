@@ -18,7 +18,8 @@ export function emit(ev, ...a) { for (const fn of L[ev] || []) { try { fn(...a);
 export const PALETTE = ["#6f93b8", "#b39a6e", "#7fa58a", "#9a8ab3", "#b38187", "#76a2a6", "#a8917c", "#8d95c2"];   // muted: the timeline is read for hours
 export const spkColor = k => k == null || k < 0 ? "#6b6b73" : k < PALETTE.length ? PALETTE[k] : `hsl(${Math.round(k * 137.5) % 360} 22% 60%)`;   // 9th speaker on: own muted hue
 export function spkName(k, job = S.job) {
-  if (k == null || k < 0) return "";
+  if (k == null) return "";
+  if (k < 0) return k === -2 ? "כמה דוברים" : "";   // -2: people talking at once
   const s = job && job.speakers && job.speakers[String(k)];
   return (s && s.name) || "דובר " + (k + 1);
 }
@@ -32,6 +33,7 @@ export function avatar(vid, name, cls = "av", color) {
 }
 /** speaker k of a job: its photo if the voice has one, else the color chip */
 export function spkDot(k, job = S.job) {
+  if (k === -2) return `<i class="chip several" style="background:${spkColor(k)}"></i>`;
   const s = job && job.speakers && job.speakers[String(k)];
   return s && photoOf(s.voice) ? avatar(s.voice, s.name, "av sm") : `<i class="chip" style="background:${spkColor(k)}"></i>`;
 }

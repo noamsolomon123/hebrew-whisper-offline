@@ -47,7 +47,7 @@ def participants(job):
     """Speaker names in order of first appearance; unnamed ones as "דובר N"."""
     seen = []
     for _, _, who, _ in search.job_rows(job):
-        if who and who not in seen:
+        if who and who not in seen and who != "כמה דוברים":
             seen.append(who)
     return seen
 

@@ -317,7 +317,7 @@ def public(job):
             "ai_state", "ai_msg", "ai_error", "ai", "edited", "done_tasks", "phase")
     d = {k: job.get(k) for k in keys}
     d["text"] = kept_text(job)
-    d["speakers"] = len(set(job["spk"])) if job.get("spk") else 0
+    d["speakers"] = len({k for k in job["spk"] if k >= 0}) if job.get("spk") else 0
     d["has_audio"] = bool(audio_of(job))
     d["created"] = job.get("created")
     if job.get("state") == "running" and job.get("started"):

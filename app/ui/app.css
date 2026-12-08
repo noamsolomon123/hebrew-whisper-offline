@@ -102,6 +102,8 @@ input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, te
 .spk:hover { background: var(--raise); }
 .spk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.chip.several { background: repeating-linear-gradient(135deg, #6b6b73 0 2px, #45454c 2px 4px) !important; }
+.spk.several { cursor: default; opacity: .85; }
 .stamp { font-size: 11px; color: var(--dim); border: 0; background: none; padding: 0 4px; margin-inline-start: -4px; cursor: pointer; font-variant-numeric: tabular-nums; direction: ltr; }
 .stamp:hover { color: var(--accent); }
 .seg { border-radius: 3px; }

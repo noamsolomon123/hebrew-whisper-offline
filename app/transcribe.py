@@ -205,6 +205,7 @@ def find_speakers(segs, on_progress=None, num=None, known=None):
 
 
 SPK_HE = "דובר %d"
+SEVERAL_HE = "כמה דוברים"   # speaker -2 (diarize.SEVERAL): people talking at once
 
 
 def ts(sec, sep=","):
@@ -291,7 +292,10 @@ PARA_HARD_CHARS = 1400  # never longer than this, sentence end or not
 
 
 def spk_name(k, names=None):
-    """"דובר N", or the name the user gave (names = job["speakers"]: {"<k>": {"name": ...}})."""
+    """"דובר N", or the name the user gave (names = job["speakers"]: {"<k>": {"name": ...}});
+    -2 = several people at once ("כמה דוברים")."""
+    if k is not None and k < 0:
+        return SEVERAL_HE
     e = (names or {}).get(str(k)) or {}
     return e.get("name") or SPK_HE % (k + 1)
 
@@ -336,7 +340,8 @@ def labeled(segs, spk, names=None):
     """The segments with "דובר N: " in front of each one's text (for the AI)."""
     if not spk or len(spk) != len(segs):
         return [tuple(s[:3]) for s in segs]
-    return [(s[0], s[1], spk_name(k, names) + ": " + s[2]) for s, k in zip(segs, spk)]
+    return [(s[0], s[1], ("(%s)" % SEVERAL_HE if k is not None and k < 0 else spk_name(k, names)) + ": " + s[2])
+            for s, k in zip(segs, spk)]
 
 
 def _xml(s):

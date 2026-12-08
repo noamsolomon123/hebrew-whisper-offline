@@ -67,7 +67,7 @@ export function render(force) {
   $("#txTools").hidden = !(j && (j.segments || []).length);
   if (!j || !(j.segments || []).length) { T.segWords = []; T.wEls = []; T.segEls = []; T.words = []; $("#btnLow").hidden = true; return emptyState(pj); }
   T.segWords = wordsFor(j);
-  const segs = j.segments, spk = j.spk, multi = spk && new Set(spk).size > 1;
+  const segs = j.segments, spk = j.spk, multi = spk && new Set(spk.filter(x => x >= 0)).size > 1;
   let html = j.edited ? `<div class="legacy">${ic("txt")}<span>להקלטה הזאת יש גם נוסח שתוקן ידנית בגרסה הקודמת של התוכנה.</span><button class="tb" data-legacy>הצגה</button></div>` : "";
   let n = 0, enter = 0;
   let fresh = T.seen.id === j.id ? T.seen.n : segs.length;   // first sight of a job: nothing flows in
@@ -76,7 +76,8 @@ export function render(force) {
     const k = spk ? spk[i] : -1;
     let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30 && segs[e + 1][0] - segs[i][0] < 90) e++;
     html += `<div class="para${i >= fresh ? " enter" : ""}" data-p="${n++}"${i >= fresh ? ` style="--i:${Math.min(enter, 8)}"` : ""}><div class="who">` +
-      (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></button>` : "") +
+      (k === -2 ? `<span class="spk several" title="כמה אנשים דיברו יחד">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></span>` :
+       multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></button>` : "") +
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;
     for (let s = i; s <= e; s++) {
       const sw = T.segWords[s];
@@ -181,7 +182,7 @@ body.addEventListener("click", e => {
   const act = e.target.closest("[data-act]");
   if (act) return emit("action", act.dataset.act);
   if (e.target.closest("[data-legacy]")) return showLegacy();
-  const sp = e.target.closest(".spk");
+  const sp = e.target.closest(".spk[data-spk]");
   if (sp) { const r = sp.getBoundingClientRect(); return speakerMenu(+sp.dataset.spk, r.right, r.bottom + 4); }
   const st = e.target.closest(".stamp");
   if (st) return emit("seek", +st.dataset.t, true);
@@ -285,7 +286,7 @@ export async function setSpeaker(k, name, learn) {
 /* ---- text out: cut segments are left out ---- */
 export function exportText(withTimes) {
   const j = S.job; if (!j) return "";
-  const segs = j.segments || [], spk = j.spk, multi = spk && new Set(spk).size > 1, out = [];
+  const segs = j.segments || [], spk = j.spk, multi = spk && new Set(spk.filter(x => x >= 0)).size > 1, out = [];
   let last = null, buf = [];
   const flush = () => { if (buf.length) out.push((multi ? spkName(last) + ": " : "") + buf.join(" ")); buf = []; };
   segs.forEach((s, i) => {

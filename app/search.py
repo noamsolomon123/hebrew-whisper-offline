@@ -101,6 +101,8 @@ def snippet(text, qterms, width=160):
 def spk_name(job, k):
     if k is None:
         return ""
+    if int(k) < 0:
+        return "כמה דוברים"
     sp = (job.get("speakers") or {}).get(str(k)) or {}
     return (sp.get("name") or "").strip() or SPK_HE % (int(k) + 1)
 

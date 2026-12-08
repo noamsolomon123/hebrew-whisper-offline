@@ -78,7 +78,7 @@ on("job", () => {
   const j = S.job, pj = selJob();
   $("#txTitle").textContent = pj ? pj.name.replace(/\.[^.]+$/, "") : "—";
   $("#txTitle").title = pj ? pj.name + " · לחיצה לשינוי שם (F2)" : "";
-  $("#txMeta").textContent = j && j.state === "done" ? [j.duration && "אורך " + fmt(j.duration), j.seconds && "תומלל ב-" + fmt(j.seconds), j.spk && new Set(j.spk).size > 1 && new Set(j.spk).size + " דוברים"].filter(Boolean).join(" · ") : "";
+  $("#txMeta").textContent = j && j.state === "done" ? [j.duration && "אורך " + fmt(j.duration), j.seconds && "תומלל ב-" + fmt(j.seconds), j.spk && new Set(j.spk.filter(k => k >= 0)).size > 1 && new Set(j.spk.filter(k => k >= 0)).size + " דוברים"].filter(Boolean).join(" · ") : "";
 });
 const fmt = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 
