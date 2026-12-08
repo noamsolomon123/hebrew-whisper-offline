@@ -121,11 +121,11 @@ function subtract(xs, ys) {
 // Keep a copy of the current static layer; draw() fades / curtains it away over the fresh one.
 function snapshot(ms, clips) {
   if (reduced() || !V.layer || !V.w) return;
-  if (V.dirty) drawStatic();
+  // copy the layer as it is (the OLD look); if it was drawn for another view, drawFade drops it
   if (A.fade && !clips && !A.fade.clips && A.fade.t0 === V.t0 && A.fade.span === V.span) return;   // a crossfade is already running
   const img = new OffscreenCanvas(V.layer.width, V.layer.height);
   img.getContext("2d").drawImage(V.layer, 0, 0);
-  A.fade = { img, t0: V.t0, span: V.span, start: performance.now(), dur: ms, clips: clips || null };
+  A.fade = { img, t0: V.lt0, span: V.lspan, start: performance.now(), dur: ms, clips: clips || null };
   kick();
 }
 
@@ -143,7 +143,7 @@ function drawStatic() {
   const g = V.layer.getContext("2d");
   g.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
   g.fillStyle = "#1a1a1c"; g.fillRect(0, 0, V.w, V.h);
-  V.dirty = false;
+  V.dirty = false; V.lt0 = V.t0; V.lspan = V.span;   // the view this layer shows (snapshot() needs it)
   const j = S.job, d = dur();
   if (!j || !d) return;
   const lanes = spkLanes(), LT = laneTarget(lanes.length);
