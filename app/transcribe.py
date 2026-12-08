@@ -16,6 +16,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# The embeddable Python's ._pth file keeps the script folder off sys.path: without this,
+# `transcribe.py --selftest` (run by the installer) cannot import diarize / version.
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 MODEL_DIR = os.environ.get("HW_MODEL_DIR") or os.path.join(ROOT, "model")
 SAMPLE = os.path.join(HERE, "sample-he.mp3")
 MEDIA_EXT = {
