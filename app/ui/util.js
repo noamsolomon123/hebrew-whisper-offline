@@ -69,10 +69,41 @@ export function paintIcons(root = document) {
 }
 export function setIcon(el, name) { const i = el.querySelector("i[data-ic]"); if (i && i.dataset.ic !== name) { i.dataset.ic = name; i.innerHTML = icon(name); } }
 
-/* ---- toast ---- */
+/* ---- toast: small stack above the timeline; new ones slide in, older ones glide up, each fades out ---- */
+const TOASTS_MAX = 4;
 export function toast(t, err) {
-  const e = $("#toast"); e.textContent = t; e.classList.toggle("err", !!err); e.classList.add("on");
-  clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), err ? 4200 : 2200);
+  const box = $("#toast"); box.classList.add("stack");
+  let e = [...box.children].find(x => x.textContent === t && !x.classList.contains("out"));
+  if (e) { e.classList.remove("mo-flash"); void e.offsetWidth; e.classList.add("mo-flash"); }   // same text again: flash, restart timer
+  else {
+    const before = flipFirst(box);
+    e = document.createElement("div"); e.className = "tst"; e.textContent = t;
+    box.appendChild(e); flipPlay(box, before);
+    const live = [...box.children].filter(x => !x.classList.contains("out"));
+    if (live.length > TOASTS_MAX) dropToast(live[0]);
+  }
+  e.classList.toggle("err", !!err);
+  clearTimeout(e._t); e._t = setTimeout(() => dropToast(e), err ? 4200 : 2200);
+}
+function dropToast(e) {
+  if (e.classList.contains("out")) return;
+  clearTimeout(e._t); e.classList.add("out");
+  const done = () => { if (!e.isConnected) return; const box = e.parentNode, before = flipFirst(box); e.remove(); flipPlay(box, before); };
+  e.addEventListener("animationend", ev => { if (ev.target === e && ev.animationName === "mo-toast-out") done(); });
+  setTimeout(done, 400);   // safety net (no-motion, hidden window)
+}
+// FLIP: remember positions, then animate the siblings from their old spot (transform only)
+function flipFirst(box) { return new Map([...box.children].map(c => [c, c.getBoundingClientRect().top])); }
+function flipPlay(box, before) {
+  for (const c of box.children) {
+    const y0 = before.get(c); if (y0 == null) continue;
+    const dy = y0 - c.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5 && c.animate) c.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], { duration: motionMs(240), easing: "cubic-bezier(.2,.8,.2,1)" });
+  }
+}
+// 0 when animations are off (setting or OS reduced motion)
+export function motionMs(ms) {
+  return document.documentElement.classList.contains("no-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
 }
 
 /* ---- modal dialogs (one at a time) ---- */
@@ -80,7 +111,20 @@ const modal = () => $("#modal");
 export function isModalOpen() { return modal().classList.contains("on"); }
 export function closeModal() {
   const m = modal(); if (!m.classList.contains("on")) return;
-  m.classList.remove("on"); const c = m._cancel; m._cancel = null; m.innerHTML = ""; c && c();
+  ghostOut(m, "mo-ghost overlay on");
+  m.classList.remove("on", "chain"); const c = m._cancel; m._cancel = null; m.innerHTML = ""; c && c();
+}
+// Closing animates a non-interactive copy, so the real overlay/menu is free (and empty) at once:
+// isModalOpen(), focus and keys never wait for the animation.
+function ghostOut(src, cls) {
+  if (!src.firstElementChild || !motionMs(1)) return;
+  const g = document.createElement("div"); g.className = cls; g.setAttribute("aria-hidden", "true"); g.inert = true;
+  if (src.id === "menu") { g.style.cssText = src.style.cssText; g.append(...src.childNodes); }
+  else g.append(src.firstElementChild);
+  document.body.appendChild(g);
+  const rm = () => g.remove();
+  g.addEventListener("animationend", e => { if (e.target === g) rm(); });
+  setTimeout(rm, 450);
 }
 // opts: {title, body (html), wide, buttons:[{label, cls, fn(dlg) -> false keeps open}], onOpen(dlg), cancel}
 export function dialog(opts) {
@@ -100,13 +144,16 @@ export function dialog(opts) {
   }
   dlg.querySelector("[data-x]").onclick = closeModal;
   m._cancel = opts.cancel || null;
+  // dialog opened right after another one closed: keep the backdrop steady, only the panels swap
+  const gh = document.querySelector(".mo-ghost:not(.menu)");
+  m.classList.toggle("chain", !!gh); if (gh) gh.classList.add("bare");
   m.classList.add("on");
   dlg.addEventListener("keydown", e => {
     if (e.key === "Enter" && e.target.tagName === "INPUT" && foot) { e.preventDefault(); foot.firstChild.click(); }
   });
   setTimeout(() => {
     if (opts.onOpen) opts.onOpen(dlg);
-    const f = dlg.querySelector("input, textarea") || (foot && foot.firstChild);
+    const f = dlg.querySelector("input:not([readonly]):not([type=checkbox]):not([disabled]), textarea") || (foot && foot.firstChild);
     if (f) { f.focus(); f.select && f.select(); }
   }, 20);
   return dlg;
@@ -141,9 +188,12 @@ export function menu(x, y, items) {
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(4, Math.min(x - r.width, innerWidth - r.width - 4)) + "px";
   m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
+  // grow out of the click point
+  const ox = Math.max(0, Math.min(r.width, x - parseFloat(m.style.left))), oy = Math.max(0, Math.min(r.height, y - parseFloat(m.style.top)));
+  m.style.transformOrigin = ox + "px " + oy + "px";
   setTimeout(() => (m.querySelector("input") || m.querySelector(".mi"))?.focus(), 0);
 }
-export function closeMenu() { const m = $("#menu"); if (!m.hidden) { m.hidden = true; m.innerHTML = ""; } }
+export function closeMenu() { const m = $("#menu"); if (!m.hidden) { ghostOut(m, "menu mo-ghost"); m.hidden = true; m.innerHTML = ""; } }
 export const menuOpen = () => !$("#menu").hidden;
 document.addEventListener("mousedown", e => { if (!e.target.closest("#menu")) closeMenu(); }, true);
 

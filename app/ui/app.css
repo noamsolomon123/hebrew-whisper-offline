@@ -223,6 +223,7 @@ input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, te
 .db input[type=text], .db input[type=password], .db textarea { width: 100%; display: block; }
 .keysgrid { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: center; }
 .check { display: flex; align-items: center; gap: 6px; color: var(--text) !important; font-size: 13px !important; }
+.check input { accent-color: var(--accent); }   /* app blue, not the Windows accent colour */
 .menu { position: fixed; z-index: 60; min-width: 200px; background: var(--raise); border: 1px solid var(--line2); border-radius: 6px; padding: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
 .menu .mi { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; background: none; text-align: start; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
 .menu .mi:hover, .menu .mi:focus { background: var(--accent2); color: #fff; outline: none; }

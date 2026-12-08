@@ -1,12 +1,21 @@
 // Library panel: the open project's recordings (queue, progress, ETA), saved meetings, global search.
 import { $, esc, fmtTime, fmtWhen, stem, toast, ic, menu, debounce, promptBox } from "./util.js";
 import { api, isNA, hwFetch, shell } from "./api.js";
-import { S, on, emit, selectJob } from "./store.js";
+import { S, on, emit, selectJob, selJob } from "./store.js";
 import { openProject, deleteProject, paintProject } from "./project.js";
+import { morph, selIndicator, barHtml, stepsHtml, pctOf, progressLine, updateCard, trackDone, justDone, DONE_MARK, enhanceDropZone, dropAccepted } from "./motion-library.js";
 
 const lb = $("#libBody");
-const L = { hist: [], q: "", hits: null, searchNA: false, last: "" };
-function set(html) { if (html !== L.last) { L.last = html; lb.innerHTML = html; } }   // keeps focus/hover between polls
+const L = { hist: [], q: "", hits: null, searchNA: false, last: "", mode: "" };
+const placeSel = selIndicator(lb, () => lb.querySelector('[role="listbox"] .item.sel[data-id]:not(.m-leaving)'));
+// keyed patch: rows stay the same nodes, so progress eases, new rows slide in, removed rows collapse
+function set(html) {
+  if (html === L.last) return;
+  const mode = L.q ? "q" : "lib", fx = mode === L.mode;   // switching search <-> library: no row animations
+  L.last = html; L.mode = mode;
+  morph(lb, html, { fx });
+  placeSel();
+}
 
 function etaText(j) { return j.eta != null ? "נותרו כ-" + fmtTime(j.eta) : "מחשב זמן…"; }
 function stateText(j) {
@@ -21,10 +30,12 @@ function stateText(j) {
 function jobItem(j) {
   const pct = j.uploading ? j.pct : j.state === "done" ? 100 : (j.progress || 0);
   const busy = j.uploading || j.state === "running" || j.ai_state === "running";
-  const bar = j.state === "done" ? "" : `<div class="bar"><i style="width:${pct}%"></i></div>`;
-  return `<div class="item${j.id === S.sel ? " sel" : ""}" data-id="${j.id}" tabindex="0" role="option" aria-selected="${j.id === S.sel}">
-    <div class="n"><b title="${esc(j.name)}">${esc(stem(j.name))}</b>${j.ai_state === "done" ? '<span class="badge">סיכום</span>' : ""}</div>
-    <div class="s">${stateText(j)}</div>${bar}
+  const active = j.uploading || j.state === "running" || j.state === "queued" || j.ai_state === "running" || j.ai_state === "queued";
+  const bar = j.state === "done" && !active ? "" : barHtml(j.state === "done" ? 100 : pct, j.uploading || j.state === "running" || j.ai_state === "running", "bar");
+  const fresh = justDone(j.id);
+  return `<div class="item${j.id === S.sel ? " sel" : ""}${fresh ? " m-justdone" : ""}" data-id="${j.id}" tabindex="0" role="option" aria-selected="${j.id === S.sel}">
+    <div class="n">${fresh ? DONE_MARK : ""}<b title="${esc(j.name)}">${esc(stem(j.name))}</b>${j.ai_state === "done" ? '<span class="badge">סיכום</span>' : ""}</div>
+    <div class="s">${stateText(j)}</div>${bar}${active || fresh ? stepsHtml(j, S.model) : ""}
     ${busy ? "" : `<button class="tb icon x" data-rm="${j.id}" title="הסרה מהפרויקט" aria-label="הסרה מהפרויקט">${ic("x")}</button>`}</div>`;
 }
 function histItem(p) {
@@ -88,8 +99,8 @@ function localSearch(q) {   // fallback: only the open project's recordings
 $("#gq").addEventListener("input", e => { L.q = e.target.value.trim(); L.hits = null; renderLib(); if (L.q) runSearch(); });
 $("#gq").addEventListener("keydown", e => {
   if (e.key === "Escape") { e.target.value = ""; L.q = ""; renderLib(); e.target.blur(); }
-  if (e.key === "Enter") lb.querySelector(".hit")?.click();
-  if (e.key === "ArrowDown") { e.preventDefault(); lb.querySelector(".item")?.focus(); }
+  if (e.key === "Enter") lb.querySelector(".hit:not(.m-leaving)")?.click();
+  if (e.key === "ArrowDown") { e.preventDefault(); lb.querySelector(".item:not(.m-leaving)")?.focus(); }
   e.stopPropagation();
 });
 export const focusSearch = () => { const g = $("#gq"); g.focus(); g.select(); };
@@ -103,7 +114,11 @@ lb.addEventListener("click", e => {
   const hit = e.target.closest("[data-hit]");
   if (hit) { const h = L.hits[+hit.dataset.hit]; return openProject(h.pid || S.project.id, h.job, h.start); }
   const it = e.target.closest("[data-id]");
-  if (it && !it.dataset.id.startsWith("u")) return selectJob(it.dataset.id);
+  if (it && !it.dataset.id.startsWith("u")) {
+    // the person page is open: clicking the meeting that is already selected brings it back
+    if (it.dataset.id === S.sel && $("#tx").classList.contains("personview")) emit("view", localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");
+    return selectJob(it.dataset.id);
+  }
   const p = e.target.closest("[data-p]");
   if (p) openProject(p.dataset.p, null);
 });
@@ -112,7 +127,7 @@ lb.addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); it.click(); }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault(); e.stopPropagation();
-    const xs = [...lb.querySelectorAll(".item")], n = xs[xs.indexOf(it) + (e.key === "ArrowDown" ? 1 : -1)];
+    const xs = [...lb.querySelectorAll(".item:not(.m-leaving)")], n = xs[xs.indexOf(it) + (e.key === "ArrowDown" ? 1 : -1)];
     n && n.focus();
   }
   if (e.key === "F2" && it.dataset.id) { e.preventDefault(); e.stopPropagation(); selectJob(it.dataset.id); renameJob(); }
@@ -184,7 +199,8 @@ const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
 document.addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $("#dropZone").classList.add("on"); });
 document.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
 document.addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $("#dropZone").classList.remove("on"); } });
-document.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#dropZone").classList.remove("on"); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+document.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; if (e.dataTransfer.files.length) dropAccepted($("#dropZone")); $("#dropZone").classList.remove("on"); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+enhanceDropZone($("#dropZone"));
 $("#btnExportAll").onclick = async () => {
   const r = await hwFetch("/api/project/export");
   if (!r.ok) return toast("אין עדיין תמלול לייצוא");
@@ -196,7 +212,36 @@ let lastProj = "";
 on("status", () => {
   const k = S.project.id + "|" + S.project.name + "|" + S.project.dirty;
   if (k !== lastProj) { lastProj = k; loadHistory(); }   // saved / opened elsewhere (Ctrl+S, autosave restore)
+  trackDone(S.jobs, () => { if (!L.q) renderLib(); paintStrip(); });
   renderLib(); paintProject();
 });
 on("select", renderLib);
 on("saved", loadHistory);
+
+/* ---- progress strip above the transcript / summary while the selected recording is being worked on ---- */
+const strip = document.createElement("div");
+strip.id = "jobProg"; strip.className = "m-strip"; strip.setAttribute("role", "status");
+strip.innerHTML = `<div class="m-strip-in"></div>`;
+$("#txBody").before(strip);
+function paintStrip() {
+  const pj = selJob(), tx = $("#tx");
+  const busy = pj && (pj.uploading || pj.state === "running" || pj.state === "queued" || pj.ai_state === "running" || pj.ai_state === "queued");
+  const fresh = pj && justDone(pj.id);
+  // nothing to summarize yet (no recording, or no text so far): the center shows the welcome / progress card in both views
+  const early = pj && (pj.state === "queued" || pj.state === "running") && !(S.job && S.job.id === pj.id && (S.job.segments || []).length);
+  tx.classList.toggle("m-welcome", !pj || !!early);
+  const cardEl = $("#txBody .m-pcard"), card = cardEl && cardEl.offsetParent;   // the big card already shows it
+  if (cardEl && early) updateCard(cardEl, pj, S.model);
+  const show = !!(pj && (busy || fresh) && !card && !tx.classList.contains("personview"));
+  strip.classList.toggle("show", show);
+  if (!show) return;
+  const tbusy = pj.state === "running" || pj.state === "queued" || pj.uploading;
+  const ok = fresh && !busy;
+  const line = ok ? (pj.ai_state === "done" && pj.ai ? "הסיכום מוכן" : "התמלול הסתיים") : progressLine(pj, S.model);
+  morph(strip.firstElementChild, stepsHtml(pj, S.model) + `<span class="m-sline${ok ? " ok" : ""}" data-k="sl">${line}</span>`
+    + barHtml(tbusy ? pctOf(pj) : 100, busy, ok ? "done" : ""));
+}
+on("status", paintStrip);
+on("select", paintStrip);
+on("view", () => requestAnimationFrame(paintStrip));
+on("job", () => requestAnimationFrame(paintStrip));

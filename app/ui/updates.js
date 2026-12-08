@@ -4,6 +4,7 @@ import { api, hwFetch } from "./api.js";
 import { S } from "./store.js";
 import { anyBusy } from "./project.js";
 import { openAiEngine } from "./aiengine.js";
+import { motionOn, setMotion } from "./motion.js";
 
 const U = { seen: null, lastSeen: false, updating: null, dlg: null, outDir: "" };
 
@@ -89,7 +90,9 @@ $("#btnSettings").onclick = () => dialog({ title: "הגדרות", body: `
   <label>מנוע AI (סיכום וצ'אט)</label><div class="row"><button class="tb solid" id="setAi">${ic("spark")}<span>בחירת מנוע / שרת בעבודה</span></button></div>
   <label>תמלול</label><label class="check"><input type="checkbox" id="setDenoise" disabled> ניקוי רעשים לפני תמלול</label>
   <div class="hint">להקלטות עם מזגן, מאוורר, רחש או זמזום. חל על תמלולים חדשים. הקובץ המקורי לא משתנה.</div>
-  <label>פריסה</label><div class="row"><button class="tb solid" id="setLayout">איפוס גודל הפאנלים</button></div>`,
+  <label>פריסה</label><div class="row"><button class="tb solid" id="setLayout">איפוס גודל הפאנלים</button></div>
+  <label>תצוגה</label><label class="check"><input type="checkbox" id="setMotion"${motionOn() ? " checked" : ""}> אנימציות</label>
+  <div class="hint">תנועה רכה במעברים, בחלונות ובתפריטים. כשכבוי, הכל מתחלף מיד.</div>`,
   buttons: [{ label: "סגירה" }],
   onOpen: d => {
     d.querySelector("#setAi").onclick = openAiEngine;
@@ -97,6 +100,7 @@ $("#btnSettings").onclick = () => dialog({ title: "הגדרות", body: `
     api.get("/api/settings").then(s => { dn.checked = !!s.denoise; dn.disabled = false; }).catch(() => {});
     dn.onchange = () => api.post("/api/settings", { denoise: dn.checked })
       .then(() => toast(dn.checked ? "ניקוי רעשים יופעל בתמלולים הבאים" : "ניקוי רעשים כבוי"), e => toast("לא נשמר: " + e.message, true));
+    d.querySelector("#setMotion").onchange = e => setMotion(e.target.checked);
     d.querySelector("#setFolder").onclick = () => hwFetch("/api/open-folder");
     d.querySelector("#setLayout").onclick = () => { for (const k of ["lib", "side", "tl"]) localStorage.removeItem("hw.size." + k); location.reload(); };
   } });

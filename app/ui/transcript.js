@@ -5,9 +5,12 @@ import { $, $$, esc, fmtTime, stem, toast, ic, menu, closeMenu, dialog, ask } fr
 import { api, isNA } from "./api.js";
 import { S, on, emit, spkColor, spkName, spkDot, cutShare, selJob, loadJob } from "./store.js";
 import { now, playing, ready } from "./player.js";
+import { glider, play, flashRect, smooth } from "./motion-content.js";
 
 const body = $("#txBody");
-export const T = { words: [], wEls: [], segEls: [], segWords: [], cur: -1, curSeg: -1, userScroll: 0, key: "", editing: -1, lowCur: -1, editHadLow: false };
+export const T = { words: [], wEls: [], segEls: [], segWords: [], cur: -1, curSeg: -1, userScroll: 0, key: "", editing: -1, lowCur: -1, editHadLow: false,
+  seen: { id: null, n: 0 }, flashSpk: null };   // seen: segments already shown (live: only new ones flow in)
+const glide = glider(body);
 
 /* ---- words per segment: real word times when they match the text, else spread over the segment ---- */
 function wordsFor(j) {
@@ -47,7 +50,8 @@ export function jumpLow(dir = 1) {
   T.wEls[T.lowCur]?.classList.remove("curlow");
   T.lowCur = k; T.wEls[k].classList.add("curlow");
   const r = T.wEls[k].getBoundingClientRect(), b = body.getBoundingClientRect();
-  if (r.top < b.top + 30 || r.bottom > b.bottom - 60) body.scrollTo({ top: body.scrollTop + r.top - b.top - b.height * .35 });
+  if (r.top < b.top + 30 || r.bottom > b.bottom - 60) body.scrollTo({ top: body.scrollTop + r.top - b.top - b.height * .35, behavior: smooth() });
+  flashRect(body, r, "ring", [{ opacity: 0, transform: "scale(1.9)" }, { opacity: 1, transform: "scale(1)", offset: .45 }, { opacity: 0, transform: "scale(1.05)" }], { duration: 650 });
   T.userScroll = Date.now();   // keep the word in view while the audio plays up to it
   emit("seek", Math.max(0, T.words[k][0] - 1), true);   // play from a second before the word
   $("#lowN").textContent = `${ks.indexOf(k) + 1} / ${ks.length} לא בטוחות`;
@@ -65,50 +69,67 @@ export function render(force) {
   T.segWords = wordsFor(j);
   const segs = j.segments, spk = j.spk, multi = spk && new Set(spk).size > 1;
   let html = j.edited ? `<div class="legacy">${ic("txt")}<span>להקלטה הזאת יש גם נוסח שתוקן ידנית בגרסה הקודמת של התוכנה.</span><button class="tb" data-legacy>הצגה</button></div>` : "";
-  let n = 0;
+  let n = 0, enter = 0;
+  let fresh = T.seen.id === j.id ? T.seen.n : segs.length;   // first sight of a job: nothing flows in
+  if (segs.length - fresh > 12) fresh = segs.length;   // a big batch in one poll: just show it
   for (let i = 0; i < segs.length;) {
     const k = spk ? spk[i] : -1;
     let e = i; while (e + 1 < segs.length && (spk ? spk[e + 1] : -1) === k && segs[e + 1][0] - segs[e][1] < 30 && segs[e + 1][0] - segs[i][0] < 90) e++;
-    html += `<div class="para" data-p="${n++}"><div class="who">` +
+    html += `<div class="para${i >= fresh ? " enter" : ""}" data-p="${n++}"${i >= fresh ? ` style="--i:${Math.min(enter, 8)}"` : ""}><div class="who">` +
       (multi || (j.speakers && j.speakers[String(k)]) ? `<button class="spk" data-spk="${k}" title="שינוי שם / שיוך קול">${spkDot(k, j)}<span>${esc(spkName(k, j))}</span></button>` : "") +
       `<button class="stamp" data-t="${segs[i][0]}" title="ניגון מכאן">${fmtTime(segs[i][0])}</button></div><div class="txt">`;
     for (let s = i; s <= e; s++) {
       const sw = T.segWords[s];
-      html += `<span class="seg${sw.real ? "" : " rough"}" data-i="${s}">` + sw.w.map(w => `<span class="w${w[3] != null && w[3] < LOW ? " lowc" : ""}">${esc(w[2])}</span>`).join(" ") + "</span> ";
+      const nu = s >= fresh ? ` enter" style="--i:${Math.min(enter++, 8)}` : "";
+      html += `<span class="seg${sw.real ? "" : " rough"}${nu}" data-i="${s}">` + sw.w.map(w => `<span class="w${w[3] != null && w[3] < LOW ? " lowc" : ""}">${esc(w[2])}</span>`).join(" ") + "</span> ";
     }
     html += (e === segs.length - 1 && j.state === "running" ? '<span class="live-cursor"></span>' : "") + "</div></div>";
     i = e + 1;
   }
   const keepScroll = body.scrollTop, atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 40;
   body.innerHTML = html;
+  glide.reset();
+  T.seen = { id: j.id, n: segs.length };
+  if (T.flashSpk != null) flashSpeaker(T.flashSpk);
   T.segEls = $$(".seg", body);
   T.wEls = []; T.words = [];
   T.segEls.forEach((el, s) => { const ws = el.querySelectorAll(".w"); T.segWords[s].w.forEach((w, k) => { T.words.push([w[0], w[1], s, T.segWords[s].real]); T.wEls.push(ws[k]); }); });
   markCuts();
   T.lowCur = -1; paintLow();
-  if (j.state === "running" && atBottom) body.scrollTop = body.scrollHeight; else body.scrollTop = keepScroll;
+  body.scrollTop = keepScroll;
+  if (j.state === "running" && atBottom) body.scrollTo({ top: body.scrollHeight, behavior: enter ? smooth() : "auto" });
   emit("rendered");
 }
 function emptyState(pj) {
   const m = S.model.model;
   const loading = m === "loading" ? `<div class="engine"><span class="dot busy"></span>מודל התמלול נטען ברקע. אפשר כבר להוסיף קבצים, הם יחכו בתור.</div>` : "";
   if (m === "error" && !pj) return state(`<b class="err-t">מודל התמלול לא נטען</b><div>${esc(S.model.error || "")}</div><div>כדאי לסגור את התוכנה ולפתוח מחדש. אם זה חוזר, להריץ את SELFTEST.bat.</div>`);
-  if (!pj) return state(`<i class="big-ic" data-ic="wave">${icSvg("wave")}</i><b>גררו לכאן הקלטה כדי להתחיל</b>
+  if (!pj) return state(`${art(m === "loading" ? "loading" : "empty")}<b>גררו לכאן הקלטה כדי להתחיל</b>
     <div>שמע או וידאו, כמה קבצים יחד, או הקלטה מהמיקרופון. הכל נשאר במחשב הזה.</div>${loading}
     <div class="act"><button class="tb primary" data-act="import">${ic("upload")}<span>ייבוא קבצים</span></button><button class="tb solid" data-act="rec">${ic("rec")}<span>הקלטה</span></button></div>
     <div class="keys">${[["רווח", "ניגון / עצירה"], ["J K L", "אחורה · עצירה · קדימה"], ["I / O", "סימון קטע"], ["Delete", "חיתוך הקטע"], ["Ctrl+F", "חיפוש"], ["Ctrl+S", "שמירה"]].map(([k, v]) => `<span><kbd>${k}</kbd></span><span>${v}</span>`).join("")}</div>`);
-  if (pj.uploading) return state(`<div class="spin"></div><b>מעלה… ${Math.round(pj.pct)}%</b>`);
+  if (pj.uploading || pj.state === "running" || pj.state === "queued") return state(progressCard(pj, S.model) + loading, "m-progress");
   if (pj.state === "error") {
     const bad = /פגום|פורמט/.test(pj.error || "");
     return state(`<b class="err-t">התמלול נכשל</b><div>${esc(pj.error || "")}</div><div>${bad ? "אפשר להמיר את הקובץ ל-MP3 או WAV ולהוסיף שוב." : "אפשר לנסות שוב."}</div>
       <div class="act">${pj.has_audio && !bad ? `<button class="tb primary" data-act="retry">לנסות שוב</button>` : ""}<button class="tb solid" data-act="remove">הסרה מהרשימה</button></div>`);
   }
-  if (pj.state === "queued") return state(`<i class="big-ic" data-ic="clock">${icSvg("clock")}</i><b>ממתין בתור</b><div>${pj.ahead ? (pj.ahead === 1 ? "קובץ אחד" : pj.ahead + " קבצים") + " לפני הקובץ הזה. " : ""}${m === "loading" ? "התמלול יתחיל כשהמודל יסיים להיטען." : "התמלול יתחיל אוטומטית."}</div>${loading}`);
-  if (pj.state === "running") return state(`<div class="spin"></div><b>${pj.phase === "speakers" ? "מזהה דוברים…" : "מתמלל… " + Math.round(pj.progress || 0) + "%"}</b><div>${pj.eta != null ? "נותרו כ-" + fmtTime(pj.eta) + ". " : ""}הטקסט יופיע כאן תוך כדי.</div><div class="prog"><i style="width:${pj.progress || 0}%"></i></div>`);
   return state(`<div class="spin"></div>`);
 }
 import { icon as icSvg } from "./util.js";
-function state(html) { body.innerHTML = `<div class="state">${html}</div>`; }
+import { morph, art, progressCard } from "./motion-library.js";
+// patched in place (not replaced), so the progress bar and phase steps animate between polls
+function state(html, cls = "") { morph(body, `<div class="state ${cls}" data-k="state">${html}</div>`); glide.reset(); }
+
+/* ---- renamed speaker: its visible name chips cross-fade to the new name ---- */
+function flashSpeaker(k) {
+  T.flashSpk = null;
+  const b = body.getBoundingClientRect();
+  for (const el of body.querySelectorAll(`.spk[data-spk="${k}"]`)) {
+    const r = el.getBoundingClientRect();
+    if (r.bottom > b.top && r.top < b.bottom) el.classList.add("renamed");
+  }
+}
 
 /* ---- cut segments ---- */
 export function markCuts() {
@@ -146,6 +167,7 @@ on("time", (t, jumped) => {
   T.segEls[seg]?.classList.toggle("now", seg >= 0 && !useWord);
   const wi = useWord ? w : -1;
   if (wi !== T.cur) { T.wEls[T.cur]?.classList.remove("now"); T.cur = wi; T.wEls[wi]?.classList.add("now"); }
+  if (T.editing < 0) glide.to(T.wEls[wi], jumped); else glide.hide();
   const el = T.wEls[wi] || T.segEls[seg];
   if (el && (playing() || jumped) && Date.now() - T.userScroll > 4000) {
     const r = el.getBoundingClientRect(), b = body.getBoundingClientRect();
@@ -180,7 +202,7 @@ export function startEdit(i) {
   if (T.editing >= 0) commitEdit();
   const el = T.segEls[i]; if (!el) return;
   T.editing = i; T.editHadLow = !!el.querySelector(".lowc");
-  el.classList.add("editing");
+  el.classList.add("editing"); glide.hide();
   el.textContent = segText(i);
   el.contentEditable = "plaintext-only";
   el.focus();
@@ -193,7 +215,7 @@ export function startEdit(i) {
   };
   el.onblur = () => setTimeout(() => { if (T.editing === i) commitEdit(); }, 0);
 }
-function cancelEdit() { const i = T.editing; if (i < 0) return; T.editing = -1; T.key = ""; render(true); }
+function cancelEdit() { const i = T.editing; if (i < 0) return; T.editing = -1; T.key = ""; render(true); play(T.segEls[i], [{ opacity: .45 }, { opacity: 1 }], { duration: 220 }); }
 async function commitEdit() {
   const i = T.editing; if (i < 0) return;
   const el = T.segEls[i], text = el.textContent.replace(/\s+/g, " ").trim();
@@ -211,7 +233,7 @@ export async function fixSegment(i, text, learn, checked) {
   j.segments[i][2] = text;
   if (j.words) j.words = j.words.map(w => { const m = (w[0] + w[1]) / 2; return m >= a - 0.05 && m <= z + 0.05 ? w.slice(0, 3) : w; });   // fixed = checked (server does the same)
   T.key = ""; render(true);
-  T.segEls[i]?.classList.add("fixed");
+  T.segEls[i]?.classList.add("fixed", "saved");
   try {
     await api.post("/api/fix", { job: j.id, seg: i, text, learn: !!learn });
     toast(learn ? "תוקן. התיקון יוחל אוטומטית גם בתמלולים הבאים" : checked ? "סומן כנבדק" : "נשמר");
@@ -248,7 +270,7 @@ export async function setSpeaker(k, name, learn) {
   const j = S.job; if (!j) return;
   const before = j.speakers;
   j.speakers = { ...(j.speakers || {}), [String(k)]: { ...((j.speakers || {})[String(k)] || {}), name } };
-  T.key = ""; render(true); emit("speakers");
+  T.flashSpk = k; T.key = ""; render(true); emit("speakers");
   try {
     const d = await api.post("/api/speaker", { job: j.id, spk: k, name, learn: !!learn });
     if (d.speakers && S.job === j) { j.speakers = d.speakers; T.key = ""; render(true); emit("speakers"); }

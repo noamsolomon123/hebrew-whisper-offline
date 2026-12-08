@@ -1,0 +1,31 @@
+/* Brand mark in the header: tav (ת) built from a waveform.
+   One-time build at app start: the sound bars rise, the legs (the loudest bars) grow,
+   then the beam is written right-to-left. Tiny "level" pulse on hover. Transform/opacity only. */
+.brand { color: var(--muted); }
+.brand .logo { width: 20px; height: 20px; flex: none; fill: var(--accent); overflow: visible; }
+.brand .logo rect { transform-box: fill-box; }
+.lg-bar { transform-origin: 50% 50%; }
+.lg-leg { transform-origin: 50% 0; }
+.lg-beam, .lg-foot { transform-origin: 100% 50%; }   /* RTL: written from the right */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.no-motion) .brand .logo .lg-bar { animation: lg-rise calc(var(--t-scene) * 1.1) var(--ease-out) 120ms both; }
+  html:not(.no-motion) .brand .logo .lg-b2 { animation-delay: 200ms; }
+  html:not(.no-motion) .brand .logo .lg-leg { animation: lg-grow var(--t-scene) var(--ease-out) 300ms both; }
+  html:not(.no-motion) .brand .logo .lg-l { animation-delay: 380ms; }
+  html:not(.no-motion) .brand .logo .lg-beam { animation: lg-write var(--t-scene) var(--ease-in-out) 620ms both; }
+  html:not(.no-motion) .brand .logo .lg-foot { animation: lg-write var(--t-med) var(--ease-out) 820ms both; }
+  html:not(.no-motion) .brand b { animation: lg-name var(--t-scene) var(--ease-out) 700ms both; }
+
+  /* hover: the quiet bars take one short breath (once per hover, never loops). The intro
+     animation stays first in the list so it does not replay when the pointer leaves. */
+  html:not(.no-motion) .brand:hover .logo .lg-b1 { animation: lg-rise calc(var(--t-scene) * 1.1) var(--ease-out) 120ms both, lg-level 520ms var(--ease-in-out) both; }
+  html:not(.no-motion) .brand:hover .logo .lg-b2 { animation: lg-rise calc(var(--t-scene) * 1.1) var(--ease-out) 200ms both, lg-level2 520ms var(--ease-in-out) 60ms both; }
+}
+
+@keyframes lg-rise { 0% { transform: scaleY(0); opacity: 0; } 30% { opacity: 1; } 60% { transform: scaleY(1.5); } 100% { transform: scaleY(1); } }
+@keyframes lg-grow { from { transform: scaleY(.12); opacity: 0; } 25% { opacity: 1; } to { transform: scaleY(1); } }
+@keyframes lg-write { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes lg-name { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
+@keyframes lg-level { 0%, 100% { transform: scaleY(1); } 40% { transform: scaleY(.45); } 70% { transform: scaleY(1.3); } }
+@keyframes lg-level2 { 0%, 100% { transform: scaleY(1); } 40% { transform: scaleY(1.6); } 70% { transform: scaleY(.6); } }

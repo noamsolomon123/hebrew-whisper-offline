@@ -4,6 +4,7 @@ import { $, toast } from "./util.js";
 import { api, isNA } from "./api.js";
 import { S, on, emit, loadJob } from "./store.js";
 import { T, segText, render } from "./transcript.js";
+import { flashRect } from "./motion-content.js";
 
 const F = { hits: [], i: -1, q: "" };   // hits: [{seg, off}]
 const hasHL = typeof Highlight !== "undefined" && CSS.highlights;
@@ -69,6 +70,8 @@ function show() {
   const el = T.segEls[h.seg]; if (!el) return;
   T.userScroll = Date.now();
   el.scrollIntoView({ block: "center" });
+  const r = rangeOf(h);   // soft flash on the current hit (the highlight itself cannot animate)
+  if (r) flashRect($("#txBody"), r.getBoundingClientRect(), "hit", [{ opacity: 0, transform: "scale(1.35)" }, { opacity: 1, transform: "scale(1)", offset: .35 }, { opacity: 0 }], { duration: 520 });
 }
 function step(d) { if (!F.hits.length) return; F.i = (F.i + d + F.hits.length) % F.hits.length; paint(); show(); }
 
