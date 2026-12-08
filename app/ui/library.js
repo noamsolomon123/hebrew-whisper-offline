@@ -114,7 +114,11 @@ lb.addEventListener("click", e => {
   const hit = e.target.closest("[data-hit]");
   if (hit) { const h = L.hits[+hit.dataset.hit]; return openProject(h.pid || S.project.id, h.job, h.start); }
   const it = e.target.closest("[data-id]");
-  if (it && !it.dataset.id.startsWith("u")) return selectJob(it.dataset.id);
+  if (it && !it.dataset.id.startsWith("u")) {
+    // the person page is open: clicking the meeting that is already selected brings it back
+    if (it.dataset.id === S.sel && $("#tx").classList.contains("personview")) emit("view", localStorage.getItem("hw.view") === "tx" ? "tx" : "sum");
+    return selectJob(it.dataset.id);
+  }
   const p = e.target.closest("[data-p]");
   if (p) openProject(p.dataset.p, null);
 });
