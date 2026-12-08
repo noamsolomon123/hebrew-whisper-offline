@@ -23,7 +23,7 @@ const A = {
   hovC: null, hovA: 0, hovLast: null,
   selA: 0, selLast: null,         // range overlay alpha + last range (for fade out)
   mk: { in: { t: null, start: 0 }, out: { t: null, start: 0 } },
-  prevCuts: [], spkSig: "",
+  prevCuts: [], spkPrev: [],
 };
 const REVEAL_MS = 500, CUT_MS = 300, FADE_MS = 280, MARK_MS = 180;
 const easeOut = p => 1 - Math.pow(1 - p, 3);
@@ -81,14 +81,15 @@ async function loadPeaks() {
     }
   } catch (e) { V.peaksPending = false; V.peaksNA = isNA(e); V.peaksFor = isNA(e) ? j.id : null; dirty(); }
 }
-const spkSig = j => j && j.spk ? j.spk.length + ":" + j.spk.join(",") : "";
+// speakers re-split: a label we already drew changed (live polls only append, so they never crossfade)
+const spkChanged = (j, prev) => { const s = (j && j.spk) || []; return s.length < prev.length || prev.some((k, i) => s[i] !== k) || (j && j.state === "done" && s.length !== prev.length && prev.length > 0); };
 on("job", switched => {
   const d = dur(), j = S.job;
   // new job, or the duration became known/grew while the whole recording was in view (live transcription): fit
   if (switched || (d !== V.lastDur && V.span >= (V.lastDur || 0) - 0.05)) { A.tgt = null; V.t0 = 0; V.span = d; }
   if (switched) { V.peaksFor = null; A.fade = null; A.band = null; A.laneH = null; A.hovC = null; A.hovA = 0; A.selA = 0; A.selLast = null; }
-  else if (spkSig(j) !== A.spkSig) snapshot(FADE_MS + 80);   // re-split speakers: colours crossfade
-  A.spkSig = spkSig(j); A.prevCuts = cuts().map(c => [c[0], c[1]]);
+  else if (spkChanged(j, A.spkPrev)) snapshot(FADE_MS + 80);   // re-split speakers: colours crossfade
+  A.spkPrev = (j && j.spk) ? j.spk.slice() : []; A.prevCuts = cuts().map(c => [c[0], c[1]]);
   V.lastDur = d; clampView(); loadPeaks(); dirty();
 });
 on("cuts", () => {
