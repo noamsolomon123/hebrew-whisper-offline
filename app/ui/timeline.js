@@ -414,6 +414,3 @@ $("#tZoomIn").onclick = () => zoom(0.6);
 $("#tZoomOut").onclick = () => zoom(1 / 0.6);
 $("#tFit").onclick = fit;
 
-// test hook: lets scripted checks see whether the loop is idle
-window.__tlMotion = () => ({ raf: !!A.raf, tgt: !!A.tgt, rev: A.rev, fade: !!A.fade, t0: V.t0, span: V.span, band: A.band });
-window.__tlBench = n => { const t = performance.now(); for (let i = 0; i < n; i++) { V.dirty = true; draw(); } return (performance.now() - t) / n; };
